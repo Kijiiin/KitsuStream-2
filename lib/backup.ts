@@ -7,7 +7,7 @@
 import type { ListItem } from "./types";
 
 export type BackupAction =
-  | "add" | "remove" | "completed" | "uncompleted" | "move" | "folder_create"
+  | "add" | "remove" | "completed" | "completed_date" | "uncompleted" | "move" | "folder_create"
   | "folder_delete" | "clear" | "import" | "restore" | "manual" | "rating";
 
 export interface Backup {
@@ -28,6 +28,7 @@ const LABELS: Record<string, (d: string) => string> = {
   add: (d) => `➕ Aggiunto: ${d}`,
   remove: (d) => `➖ Rimosso: ${d}`,
   completed: (d) => `✅ Completato: ${d}`,
+  completed_date: (d) => `📅 Data di visione: ${d}`,
   uncompleted: (d) => `↩️ Da completare: ${d}`,
   move: (d) => `📂 Spostato: ${d}`,
   folder_create: (d) => `📁 Creata cartella: ${d}`,
