@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { TmdbNotice } from "@/components/TmdbNotice";
 import { DetailActions } from "@/components/DetailActions";
+import { MovieProgress } from "@/components/MovieProgress";
 import { WatchButton } from "@/components/WatchButton";
 import { Backdrop, CastRail, DetailPoster, Providers, SimilarRail } from "@/components/DetailParts";
 import { formatDate, formatRating, formatRuntime, img, toListItem, yearOf } from "@/lib/format";
@@ -67,6 +68,7 @@ export default async function MoviePage({ params }: Props) {
               <WatchButton kind="movie" tmdbId={m.id} />
               <DetailActions item={toListItem(card)} trailerKey={trailer?.key} trailerTitle={`${m.title} · ${trailer?.name ?? "Trailer"}`} />
             </div>
+            <MovieProgress id={m.id} title={m.title} poster={img(m.poster_path, "w185")} />
           </div>
         </div>
       </section>
