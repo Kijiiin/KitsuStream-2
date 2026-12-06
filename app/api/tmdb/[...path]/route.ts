@@ -6,7 +6,7 @@ import { tmdb, TmdbError } from "@/lib/tmdb";
  * (es. "Nuovi episodi", cambio stagione). La chiave resta sul server e
  * sono permessi solo questi percorsi.
  */
-const ALLOWED = [/^tv\/\d+$/, /^tv\/\d+\/season\/\d+$/, /^movie\/\d+$/, /^search\/(movie|tv)$/];
+const ALLOWED = [/^tv\/\d+$/, /^tv\/\d+\/season\/\d+$/, /^movie\/\d+$/, /^collection\/\d+$/, /^search\/(movie|tv)$/];
 const ALLOWED_PARAMS = ["query", "year", "page"];
 
 export async function GET(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
