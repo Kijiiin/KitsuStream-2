@@ -5,7 +5,6 @@ import { notFound } from "next/navigation";
 import { TmdbNotice } from "@/components/TmdbNotice";
 import { DetailActions } from "@/components/DetailActions";
 import { MovieProgress } from "@/components/MovieProgress";
-import { WatchButton } from "@/components/WatchButton";
 import { Backdrop, CastRail, DetailPoster, Providers, SimilarRail } from "@/components/DetailParts";
 import { formatDate, formatRating, formatRuntime, img, toListItem, yearOf } from "@/lib/format";
 import { getCollection, getMovie, pickTrailer, toCard } from "@/lib/tmdb";
@@ -64,11 +63,9 @@ export default async function MoviePage({ params }: Props) {
               )}
               {writers.length > 0 && <span>Sceneggiatura <strong>{writers.map((w) => w.name).join(", ")}</strong></span>}
             </div>
-            <div className="row" style={{ gap: 12, flexWrap: "wrap" }}>
-              <WatchButton kind="movie" tmdbId={m.id} />
+            <MovieProgress id={m.id} title={m.title} poster={img(m.poster_path, "w185")}>
               <DetailActions item={toListItem(card)} trailerKey={trailer?.key} trailerTitle={`${m.title} · ${trailer?.name ?? "Trailer"}`} />
-            </div>
-            <MovieProgress id={m.id} title={m.title} poster={img(m.poster_path, "w185")} />
+            </MovieProgress>
           </div>
         </div>
       </section>
