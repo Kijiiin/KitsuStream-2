@@ -7,6 +7,7 @@ import { formatDate, img } from "@/lib/format";
 import type { Episode, Season } from "@/lib/tmdb";
 import { CheckIcon } from "./Icons";
 import { useUser } from "./UserProvider";
+import { WatchButton } from "./WatchButton";
 
 interface Ctx {
   last: Ep | null;
@@ -140,6 +141,7 @@ export function Episodes({ tvId, initial }: { tvId: number; initial: Season | nu
                 {ep.overview && <p>{ep.overview}</p>}
               </span>
               {isNext && <span className="tag">Prossimo</span>}
+              <WatchButton kind="tv" tmdbId={tvId} season={season} episode={ep.episode_number} compact />
               <button
                 className="check check-lg"
                 aria-pressed={watched}
