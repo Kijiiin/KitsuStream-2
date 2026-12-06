@@ -196,9 +196,11 @@ export function toCard(r: RawMedia, forced?: MediaType): CardItem {
 
 /* ---------- chiamate ---------- */
 
-export async function getTrending() {
-  const data = await tmdb<Paged<RawMedia>>("/trending/all/week", {}, 3600);
-  return data.results.filter((r) => (r.media_type === "movie" || r.media_type === "tv") && r.backdrop_path && r.poster_path).map((r) => toCard(r));
+export async function getTrending(type?: MediaType) {
+  const data = await tmdb<Paged<RawMedia>>(`/trending/${type ?? "all"}/week`, {}, 3600);
+  return data.results
+    .filter((r) => (type || r.media_type === "movie" || r.media_type === "tv") && r.backdrop_path && r.poster_path)
+    .map((r) => toCard(r, type));
 }
 
 export type Sort = "popolari" | "piu-votati" | "ultime-uscite";
