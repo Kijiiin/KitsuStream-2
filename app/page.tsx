@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { HeroCarousel } from "@/components/HeroCarousel";
 import { ContinueWatching } from "@/components/NewEpisodes";
+import { UpcomingEpisodes } from "@/components/UpcomingEpisodes";
 import { Rail } from "@/components/Rail";
 import { TmdbNotice } from "@/components/TmdbNotice";
 import { GENRES } from "@/lib/genres";
@@ -37,6 +38,8 @@ export default async function Home() {
       <HeroCarousel slides={trending.slice(0, 5)} />
 
       <ContinueWatching />
+
+      <UpcomingEpisodes />
 
       <nav aria-label="Generi" className="rail" style={{ gap: 10, padding: 0 }}>
         {GENRES.movie.map((g) => (
