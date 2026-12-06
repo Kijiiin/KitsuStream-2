@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { PlayIcon } from "./Icons";
 
 type Props =
@@ -8,30 +7,18 @@ type Props =
   | { kind: "tv"; tmdbId: number; season: number; episode: number; compact?: boolean };
 
 export function WatchButton(props: Props) {
-  const [loading, setLoading] = useState(false);
-
-  async function openWatchUrl() {
-    setLoading(true);
+  function openPlayer() {
     const query = new URLSearchParams({ kind: props.kind, tmdbId: String(props.tmdbId) });
     if (props.kind === "tv") {
       query.set("season", String(props.season));
       query.set("episode", String(props.episode));
     }
-    try {
-      const response = await fetch(`/api/watch-url?${query}`);
-      const body = (await response.json()) as { url?: string; error?: string };
-      if (!response.ok || !body.url) throw new Error(body.error ?? "Link non disponibile.");
-      window.open(body.url, "_blank", "noopener,noreferrer");
-    } catch (error) {
-      alert(error instanceof Error ? error.message : "Link non disponibile.");
-    } finally {
-      setLoading(false);
-    }
+    window.location.assign(`/guarda?${query}`);
   }
 
   return (
-    <button className={`btn btn-primary${props.compact ? " btn-sm" : ""}`} onClick={openWatchUrl} disabled={loading}>
-      <PlayIcon size={props.compact ? 16 : 18} /> {loading ? "Apertura…" : "Guarda"}
+    <button className={`btn btn-primary${props.compact ? " btn-sm" : ""}`} onClick={openPlayer}>
+      <PlayIcon size={props.compact ? 16 : 18} /> Guarda
     </button>
   );
 }
