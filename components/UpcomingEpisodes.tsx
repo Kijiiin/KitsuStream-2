@@ -28,6 +28,40 @@ interface Release {
 const WINDOW_DAYS = 60;
 const CONCURRENT_REQUESTS = 8;
 const REQUEST_TIMEOUT_MS = 12_000;
+const CACHE_FRESH_MS = 60 * 60 * 1000;
+const CACHE_MAX_AGE_MS = 7 * 24 * CACHE_FRESH_MS;
+
+function releaseWindow() {
+  const now = new Date();
+  // TMDB restituisce giorni di calendario senza orario o fuso.
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const day = now.getDate();
+  return { start: Date.UTC(year, month, day), end: Date.UTC(year, month, day + WINDOW_DAYS) };
+}
+
+function readCalendarCache(key: string, signature: string) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const saved = JSON.parse(raw) as { signature: string; updatedAt: number; releases: Release[] } | null;
+    if (saved?.signature !== signature || !Array.isArray(saved.releases)) return null;
+
+    const age = Date.now() - saved.updatedAt;
+    if (!Number.isFinite(age) || age < 0 || age > CACHE_MAX_AGE_MS) return null;
+
+    const { start, end } = releaseWindow();
+    return {
+      fresh: age < CACHE_FRESH_MS,
+      releases: saved.releases.filter((release) => {
+        const date = Date.parse(release?.date);
+        return date >= start && date <= end;
+      }),
+    };
+  } catch {
+    return null;
+  }
+}
 
 async function getDetails<T>(path: string, signal: AbortSignal): Promise<T> {
   const response = await fetch(`/api/tmdb/${path}`, {
@@ -85,13 +119,7 @@ interface CalendarResult {
 }
 
 async function loadReleases(titles: Title[], signal: AbortSignal, onProgress?: (result: CalendarResult) => void) {
-  const now = new Date();
-  // TMDB restituisce giorni di calendario senza orario o fuso.
-  const year = now.getFullYear();
-  const month = now.getMonth();
-  const day = now.getDate();
-  const start = Date.UTC(year, month, day);
-  const end = Date.UTC(year, month, day + WINDOW_DAYS);
+  const { start, end } = releaseWindow();
   const releases = new Map<string, Release>();
   const collections = new Map<number, Promise<Collection | null>>();
   let failures = 0;
@@ -100,14 +128,10 @@ async function loadReleases(titles: Title[], signal: AbortSignal, onProgress?: (
 
   function addRelease(release: Release) {
     const date = Date.parse(release.date);
-    if (date < start || date > end || !Number.isFinite(date)) return false;
+    if (date < start || date > end || !Number.isFinite(date)) return;
 
     const existing = releases.get(release.key);
-    if (existing && existing.label === release.label && existing.date === release.date) return false;
-    if (existing && release.label === "Film") return false;
-
-    releases.set(release.key, release);
-    return true;
+    if (!existing || release.label !== "Film") releases.set(release.key, release);
   }
 
   function snapshot(): CalendarResult {
@@ -143,7 +167,10 @@ async function loadReleases(titles: Title[], signal: AbortSignal, onProgress?: (
     }
 
     const movie = await getDetails<MovieDetail>(`movie/${title.id}`, signal);
-    if (!title.completed && addRelease(getMovieRelease(movie, "Film"))) publish();
+    if (!title.completed) {
+      addRelease(getMovieRelease(movie, "Film"));
+      publish();
+    }
 
     const collectionId = movie.belongs_to_collection?.id;
     if (!collectionId || signal.aborted) return;
@@ -179,7 +206,7 @@ async function loadReleases(titles: Title[], signal: AbortSignal, onProgress?: (
   return snapshot();
 }
 
-function ReleaseList({ items }: { items: ListItem[] }) {
+function ReleaseList({ userId, items }: { userId: string; items: ListItem[] }) {
   const titles = useMemo(() => {
     const saved = new Map<string, Title>();
     for (const item of items) {
@@ -191,41 +218,72 @@ function ReleaseList({ items }: { items: ListItem[] }) {
     }
     return [...saved.values()].sort((a, b) => Number(a.completed) - Number(b.completed));
   }, [items]);
-  const [progress, setProgress] = useState<(CalendarResult & { titles: Title[] }) | null>(null);
+  const signature = useMemo(
+    () => JSON.stringify(titles.map(({ type, id, completed }) => `${type}:${id}:${completed}`).sort()),
+    [titles],
+  );
+  const cacheKey = `kitsustream_release_calendar_v1_${userId}`;
+  const [cache, setCache] = useState<(NonNullable<ReturnType<typeof readCalendarCache>> & { signature: string }) | null>(null);
+  const [progress, setProgress] = useState<(CalendarResult & { signature: string }) | null>(null);
 
   useEffect(() => {
     if (!titles.length) return;
+    const cached = readCalendarCache(cacheKey, signature);
+    setCache(cached ? { ...cached, signature } : null);
+    if (cached?.fresh) return;
+
     const controller = new AbortController();
     const { signal } = controller;
 
-    void loadReleases(titles, signal, (result) => setProgress({ ...result, titles }));
+    void loadReleases(titles, signal, (result) => setProgress({ ...result, signature })).then((result) => {
+      if (signal.aborted || result.failures > 0) return;
+      try {
+        localStorage.setItem(cacheKey, JSON.stringify({
+          signature,
+          updatedAt: Date.now(),
+          releases: result.releases,
+        }));
+      } catch {
+        // Il calendario continua a funzionare se il browser blocca il salvataggio.
+      }
+    });
     return () => controller.abort();
-  }, [titles]);
+  }, [cacheKey, signature, titles]);
 
   if (!titles.length) {
     return <p className="muted">Aggiungi un film o una serie alla tua lista per vedere le prossime uscite.</p>;
   }
 
-  const result = progress?.titles === titles ? progress : null;
-  const loading = !result || result.checked < result.total;
+  const result = progress?.signature === signature ? progress : null;
+  const cached = cache?.signature === signature ? cache : null;
+  const loading = !cached?.fresh && (!result || result.checked < result.total);
+  const failures = result?.failures ?? 0;
+  let releases = result?.releases ?? [];
+  if (cached && (loading || !result || failures > 0)) {
+    const merged = new Map(cached.releases.map((release) => [release.key, release]));
+    for (const release of releases) merged.set(release.key, release);
+    releases = [...merged.values()].sort((a, b) => a.date.localeCompare(b.date));
+  }
 
   return (
     <>
       {loading && (
         <p className="muted" role="status">
-          Sto cercando le prossime uscite… {result?.checked ?? 0} di {titles.length} titoli verificati.
+          {cached
+            ? "Aggiornamento delle date in corso…"
+            : `Sto cercando le prossime uscite… ${result?.checked ?? 0} di ${titles.length} titoli verificati.`}
         </p>
       )}
-      {!loading && result.failures > 0 && (
+      {!loading && failures > 0 && (
         <p className="muted" role="status">
-          {result.releases.length === 0
+          {releases.length === 0
             ? "Nessuna uscita trovata. Non è stato possibile verificare tutti i titoli."
             : "Non è stato possibile verificare le date di alcuni titoli."}
         </p>
       )}
-      {result && result.releases.length > 0 ? (
+      {releases.length > 0 ? (
         <div className="ep-grid">
-          {result.releases.map((release) => (
+          {releases.map((release) => (
             <Link key={release.key} href={hrefFor(release.type, release.id)} className="ep-card">
               <span className="thumb">{release.poster && <Image src={release.poster} alt="" fill sizes="72px" />}</span>
               <span className="info">
@@ -238,7 +296,7 @@ function ReleaseList({ items }: { items: ListItem[] }) {
             </Link>
           ))}
         </div>
-      ) : !loading && result.failures === 0 && (
+      ) : !loading && failures === 0 && (
         <div className="empty" style={{ padding: 28 }}>
           <span className="muted">
             Nessuna uscita prevista nei prossimi 60 giorni.
@@ -252,7 +310,6 @@ function ReleaseList({ items }: { items: ListItem[] }) {
 export function UpcomingEpisodes() {
   const { ready, user, items } = useUser();
   const [open, setOpen] = useState(false);
-  const [hasOpened, setHasOpened] = useState(false);
 
   return (
     <section className="section" style={{ gap: 16 }}>
@@ -267,26 +324,23 @@ export function UpcomingEpisodes() {
           type="button"
           className="btn btn-outline btn-sm"
           aria-expanded={open}
-          onClick={() => {
-            setHasOpened(true);
-            setOpen((value) => !value);
-          }}
+          onClick={() => setOpen((value) => !value)}
         >
           {open ? "Nascondi ↑" : "Mostra ↓"}
         </button>
       </div>
 
       <div hidden={!open}>
-        {hasOpened && (!ready ? (
+        {!ready ? (
           <p className="muted" role="status">Caricamento della tua lista…</p>
         ) : user ? (
-          <ReleaseList key={user.uid} items={items} />
+          <ReleaseList key={user.uid} userId={user.uid} items={items} />
         ) : (
           <div className="empty" style={{ padding: 28 }}>
             <span className="muted">Accedi per vedere le prossime uscite dei titoli nella tua lista.</span>
             <Link href="/accedi" className="btn btn-primary btn-sm">Accedi</Link>
           </div>
-        ))}
+        )}
       </div>
     </section>
   );
