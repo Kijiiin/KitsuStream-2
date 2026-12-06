@@ -20,7 +20,7 @@ const COLORS = ["#F2A65A", "#8AA8FF", "#E57BA8", "#9FE3C1", "#FFC2A1", "#B9A8FF"
 export default function ListaPage() {
   const u = useUser();
   const { ready, user, items, data } = u;
-  const [folder, setFolder] = useState<string | null>(null);
+  const [folder, setFolder] = useState<string | null | undefined>(undefined);
   const [tab, setTab] = useState<"todo" | "done">("todo");
   const [kind, setKind] = useState<"all" | MediaType>("all");
   const [sort, setSort] = useState<Sort>("added");
@@ -41,7 +41,7 @@ export default function ListaPage() {
   const visible = useMemo(() => {
     const num = (v: unknown) => (typeof v === "number" ? v : Number(v) || 0);
     const dateOf = (i: ListItem) => String(i.release_date || i.first_air_date || i.year || "");
-    const list = inTab.filter((i) => (folder === null || i.folder === folder) && (kind === "all" || i.type === kind));
+    const list = inTab.filter((i) => (folder === undefined || i.folder === folder) && (kind === "all" || i.type === kind));
     const sorters: Record<Sort, (a: Located, b: Located) => number> = {
       added: tab === "done" ? (a, b) => String(b.completedDate ?? "").localeCompare(String(a.completedDate ?? "")) : (a, b) => num(b.addedAt) - num(a.addedAt),
       title: (a, b) => a.title.localeCompare(b.title, "it"),
@@ -93,8 +93,12 @@ export default function ListaPage() {
       <div className="split">
         <aside aria-label="Cartelle">
           <div className="side-label">CARTELLE</div>
-          <button className="side-btn" aria-pressed={folder === null} onClick={() => setFolder(null)}>
+          <button type="button" className="side-btn" aria-pressed={folder === undefined} onClick={() => setFolder(undefined)}>
             <span className="swatch" style={{ background: "var(--text)" }} />Tutti<span className="count">{inTab.length}</span>
+          </button>
+          <button type="button" className="side-btn" aria-pressed={folder === null} onClick={() => setFolder(null)}>
+            <span className="swatch" style={{ background: "var(--dim)" }} />Lista principale
+            <span className="count">{inTab.filter((i) => i.folder === null).length}</span>
           </button>
           {folderNames.map((f) => (
             <div key={f} className="row" style={{ gap: 4, flexWrap: "nowrap" }}>
@@ -107,7 +111,7 @@ export default function ListaPage() {
                 className="icon-btn"
                 style={{ width: 36, height: 36, background: "transparent", color: "var(--muted)" }}
                 aria-label={`Elimina la cartella ${f}`}
-                onClick={() => confirm(`Eliminare la cartella "${f}"? I contenuti torneranno nella lista principale.`) && run(async () => { await u.deleteFolder(f); if (folder === f) setFolder(null); })}
+                onClick={() => confirm(`Eliminare la cartella "${f}"? I contenuti torneranno nella lista principale.`) && run(async () => { await u.deleteFolder(f); if (folder === f) setFolder(undefined); })}
               >✕</button>
             </div>
           ))}
