@@ -17,6 +17,9 @@ interface Ctx {
   setLast: (e: Ep | null) => void;
   season: number;
   setSeason: (s: number) => void;
+  goToNext: () => void;
+  continueTarget: Ep | null;
+  clearContinueTarget: () => void;
 }
 const TrackerCtx = createContext<Ctx | null>(null);
 const useTracker = () => useContext(TrackerCtx)!;
@@ -27,6 +30,7 @@ export function SeriesTracker({ tvId, title, seasons, airedUntil, children }: { 
   const [last, setLastState] = useState<Ep | null>(null);
   const first = realSeasons(seasons)[0]?.season_number ?? 1;
   const [season, setSeason] = useState(first);
+  const [continueTarget, setContinueTarget] = useState<Ep | null>(null);
 
   useEffect(() => {
     if (!ready) return;
@@ -49,11 +53,17 @@ export function SeriesTracker({ tvId, title, seasons, airedUntil, children }: { 
   };
 
   const next = nextAfter(last, seasons);
-  return <TrackerCtx.Provider value={{ last, next, seasons, airedUntil, setLast, season, setSeason }}>{children}</TrackerCtx.Provider>;
+  const goToNext = () => {
+    if (!next) return;
+    setSeason(next.season);
+    setContinueTarget(next);
+  };
+
+  return <TrackerCtx.Provider value={{ last, next, seasons, airedUntil, setLast, season, setSeason, goToNext, continueTarget, clearContinueTarget: () => setContinueTarget(null) }}>{children}</TrackerCtx.Provider>;
 }
 
 export function ProgressBox() {
-  const { last, next, seasons, airedUntil, setLast, setSeason } = useTracker();
+  const { last, next, seasons, airedUntil, setLast, setSeason, goToNext } = useTracker();
   const total = totalEpisodes(seasons);
   const seen = watchedCount(last, seasons);
   const canMark = next && (!airedUntil || cmp(next, airedUntil) <= 0);
@@ -68,6 +78,9 @@ export function ProgressBox() {
         <div className="bar"><span style={{ width: `${Math.round((seen / total) * 100)}%` }} /></div>
       </div>
       <div className="row" style={{ gap: 12 }}>
+        <button className="btn btn-primary" disabled={!canMark} onClick={goToNext}>
+          {next ? `Continua · ${epLabel(next)}` : "Serie completata"}
+        </button>
         <button className="btn btn-primary" disabled={!canMark} onClick={() => next && (setLast(next), setSeason(next.season))}>
           <CheckIcon size={18} /> Segna il prossimo come visto
         </button>
@@ -78,7 +91,7 @@ export function ProgressBox() {
 }
 
 export function Episodes({ tvId, initial }: { tvId: number; initial: Season | null }) {
-  const { last, next, seasons, airedUntil, setLast, season, setSeason } = useTracker();
+  const { last, next, seasons, airedUntil, setLast, season, setSeason, continueTarget, clearContinueTarget } = useTracker();
   const [cache, setCache] = useState<Record<number, Episode[]>>(initial ? { [initial.season_number]: initial.episodes } : {});
   const [error, setError] = useState(false);
   const list = realSeasons(seasons);
@@ -91,6 +104,12 @@ export function Episodes({ tvId, initial }: { tvId: number; initial: Season | nu
       .then((s: Season) => setCache((c) => ({ ...c, [season]: s.episodes })))
       .catch(() => setError(true));
   }, [season, tvId, cache]);
+
+  useEffect(() => {
+    if (!continueTarget || continueTarget.season !== season || !cache[season]) return;
+    document.getElementById(`episode-${continueTarget.season}-${continueTarget.episode}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+    clearContinueTarget();
+  }, [cache, clearContinueTarget, continueTarget, season]);
 
   const eps = cache[season];
   const seasonInfo = list.find((s) => s.season_number === season);
@@ -131,7 +150,7 @@ export function Episodes({ tvId, initial }: { tvId: number; initial: Season | nu
           const isNext = !!next && cmp(e, next) === 0;
           const aired = !airedUntil || cmp(e, airedUntil) <= 0;
           return (
-            <div key={ep.id} className={`ep-row${isNext ? " is-next" : ""}`}>
+            <div id={`episode-${season}-${ep.episode_number}`} key={ep.id} className={`ep-row${isNext ? " is-next" : ""}`}>
               <span className="still">{ep.still_path ? <Image src={img(ep.still_path, "w342")!} alt="" fill sizes="120px" /> : `E${ep.episode_number}`}</span>
               <span className="info">
                 <strong style={{ fontSize: 15 }}>{ep.episode_number}. {ep.name}</strong>
