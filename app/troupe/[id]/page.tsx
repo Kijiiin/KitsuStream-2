@@ -34,17 +34,23 @@ export default async function PersonPage({ params }: Props) {
     for (const c of arr) {
       const k = `${c.item.type}-${c.item.id}`;
       const prev = seen.get(k);
-      if (prev) prev.role = [prev.role, c.role].filter(Boolean).join(", ");
-      else seen.set(k, c);
+      if (prev) {
+        prev.role = [prev.role, c.role].filter(Boolean).join(", ");
+        if (c.popularity !== null && (prev.popularity === null || c.popularity > prev.popularity)) {
+          prev.popularity = c.popularity;
+        }
+      } else {
+        seen.set(k, c);
+      }
     }
-    return [...seen.values()].sort((a, b) => (b.item.date ?? "").localeCompare(a.item.date ?? ""));
+    return [...seen.values()];
   };
 
-  const acting = dedupe(p.combined_credits.cast.filter((c) => c.media_type === "movie" || c.media_type === "tv").map((c) => ({ item: toCard(c), role: c.character ?? "" })));
+  const acting = dedupe(p.combined_credits.cast.filter((c) => c.media_type === "movie" || c.media_type === "tv").map((c) => ({ item: toCard(c), role: c.character ?? "", popularity: c.popularity ?? null })));
   const directing = dedupe(
     p.combined_credits.crew
       .filter((c) => (c.media_type === "movie" || c.media_type === "tv") && (c.job === "Director" || c.job === "Creator"))
-      .map((c) => ({ item: toCard(c), role: c.job === "Creator" ? "Ideazione" : "Regia" })),
+      .map((c) => ({ item: toCard(c), role: c.job === "Creator" ? "Ideazione" : "Regia", popularity: c.popularity ?? null })),
   );
 
   const life = [p.birthday && `nato/a il ${formatDate(p.birthday)}`, p.place_of_birth, p.deathday && `morto/a il ${formatDate(p.deathday)}`].filter(Boolean).join(" · ");
