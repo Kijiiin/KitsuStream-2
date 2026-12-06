@@ -4,12 +4,15 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { cmp, epLabel, nextAfter, type Ep } from "@/lib/episodes";
-import { img, tmdbIdOf } from "@/lib/format";
+import { hrefFor, img, tmdbIdOf } from "@/lib/format";
+import type { MediaType } from "@/lib/types";
+import { formatMoviePosition, useMoviePositions } from "./MovieProgress";
 import type { TvDetail } from "@/lib/tmdb";
 import { useUser } from "./UserProvider";
 
 interface Row {
   id: number;
+  type: MediaType;
   title: string;
   poster: string | null;
   line: string;
@@ -17,19 +20,18 @@ interface Row {
   order: number;
 }
 
-/** Le serie iniziate dall'utente, ordinate dall'ultima ripresa. */
+/** Film e serie da riprendere, ordinati per ultimo avanzamento. */
 export function ContinueWatching() {
   const { ready, user, items, getProgress } = useUser();
-  const [rows, setRows] = useState<Row[] | null>(null);
+  const uid = user?.uid;
+  const movies = useMoviePositions(uid);
+  const [seriesResult, setSeriesResult] = useState<{ uid: string; key: string; rows: Row[] } | null>(null);
 
   const series = items.filter((i) => i.type === "tv" && !i.completed).map((i) => ({ id: tmdbIdOf(i), title: i.title })).filter((s): s is { id: number; title: string } => s.id != null).slice(0, 16);
   const key = series.map((s) => s.id).join(",");
 
   useEffect(() => {
-    if (!user || !key) {
-      setRows([]);
-      return;
-    }
+    if (!uid || !key) return;
     let alive = true;
     (async () => {
       const out = await Promise.all(
@@ -43,7 +45,7 @@ export function ContinueWatching() {
             const last: Ep = { season: p.lastSeason, episode: p.lastEpisode };
             const next = nextAfter(last, tv.seasons);
             const aired = tv.last_episode_to_air;
-            const base = { id: s.id, title: tv.name, poster: img(tv.poster_path, "w185") };
+            const base = { id: s.id, type: "tv" as const, title: tv.name, poster: img(tv.poster_path, "w185") };
 
             if (next && aired && cmp(next, { season: aired.season_number, episode: aired.episode_number }) <= 0) {
               return { ...base, line: `Prossimo: ${epLabel(next)}`, tag: `Hai visto fino a ${epLabel(last)}`, order: p.timestamp ?? 0 };
@@ -54,13 +56,27 @@ export function ContinueWatching() {
           }
         }),
       );
-      if (alive) setRows(out.filter((r): r is Row => !!r).sort((a, b) => b.order - a.order).slice(0, 8));
+      if (alive) setSeriesResult({ uid, key, rows: out.filter((r): r is Row => !!r) });
     })();
     return () => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, key]);
+  }, [uid, key]);
+
+  const seriesLoaded = !key || (seriesResult?.uid === uid && seriesResult?.key === key);
+  const completedMovies = new Set(items.filter((item) => item.type === "movie" && item.completed).map(tmdbIdOf));
+  const pendingMovieRows: Row[] = (movies ?? []).filter((movie) => !completedMovies.has(movie.id)).map((movie) => ({
+    id: movie.id,
+    type: "movie",
+    title: movie.title,
+    poster: movie.poster,
+    line: `Riprendi da ${formatMoviePosition(movie.seconds)}`,
+    tag: "Film",
+    order: movie.timestamp,
+  }));
+  const rows = [...pendingMovieRows, ...(seriesLoaded && key ? seriesResult?.rows ?? [] : [])]
+    .sort((a, b) => b.order - a.order).slice(0, 8);
 
   if (!ready) return null;
 
@@ -72,21 +88,21 @@ export function ContinueWatching() {
       </div>
       {!user ? (
         <div className="empty" style={{ padding: 32 }}>
-          <span className="muted">Accedi per riprendere le serie che stai seguendo.</span>
+          <span className="muted">Accedi per riprendere film e serie.</span>
           <Link href="/accedi" className="btn btn-primary btn-sm">Accedi</Link>
         </div>
-      ) : rows === null ? (
+      ) : rows.length === 0 && (!seriesLoaded || movies === null) ? (
         <div className="ep-grid" aria-busy="true">
           {[0, 1, 2, 3].map((i) => <div key={i} className="ep-card" style={{ height: 132, opacity: 0.5 }} />)}
         </div>
       ) : rows.length === 0 ? (
         <div className="empty" style={{ padding: 32 }}>
-          <span className="muted">Non hai ancora serie da riprendere. Segna un episodio come visto per trovarla qui.</span>
+          <span className="muted">Salva il minutaggio di un film o segna un episodio come visto per riprendere da qui.</span>
         </div>
       ) : (
         <div className="ep-grid">
           {rows.map((r) => (
-            <Link key={r.id} href={`/serie/${r.id}`} className="ep-card">
+            <Link key={`${r.type}-${r.id}`} href={hrefFor(r.type, r.id)} className="ep-card">
               <span className="thumb">{r.poster && <Image src={r.poster} alt="" fill sizes="72px" />}</span>
               <span className="info">
                 <span className="name">{r.title}</span>
