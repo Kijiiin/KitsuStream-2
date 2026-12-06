@@ -53,10 +53,17 @@ export function Header() {
           onSubmit={(e) => {
             e.preventDefault();
             const q = new FormData(e.currentTarget).get("q")?.toString().trim();
-            if (q) router.push(`/cerca?q=${encodeURIComponent(q)}`);
+            router.push(q ? `/cerca?q=${encodeURIComponent(q)}` : "/cerca");
           }}
         >
-          <SearchIcon />
+          <button
+            type="submit"
+            className="icon-btn"
+            aria-label="Cerca o apri le schede recenti"
+            style={{ width: 32, height: 32, flexShrink: 0, background: "transparent" }}
+          >
+            <SearchIcon />
+          </button>
           <label htmlFor="q" className="sr-only">Cerca</label>
           <input id="q" name="q" type="search" placeholder="Cerca film, serie…" autoComplete="off" />
         </form>
