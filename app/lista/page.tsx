@@ -32,7 +32,9 @@ export default function ListaPage() {
   const [modal, setModal] = useState<null | "backup" | "import" | "random">(null);
 
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("backup")) setModal("backup");
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("backup")) setModal("backup");
+    if (params.get("tab") === "completati") setTab("done");
   }, []);
 
   const folderNames = Object.keys(data?.folders ?? {});
@@ -148,6 +150,9 @@ export default function ListaPage() {
               {([["all", "Tutti"], ["movie", "Film"], ["tv", "Serie TV"]] as const).map(([k, l]) => (
                 <button key={k} className="pill" aria-pressed={kind === k} onClick={() => setKind(k)}>{l}</button>
               ))}
+              {tab === "done" && (
+                <Link href="/lista/diario" className="btn btn-outline btn-sm">Diario di visione</Link>
+              )}
               <label className="row muted" style={{ gap: 8, fontSize: 13 }}>
                 Ordina
                 <select className="input" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
