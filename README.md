@@ -14,7 +14,6 @@ Stessi account, stesse liste, stesse cartelle, stessi progressi delle serie: leg
 - **Voto personale** da 1 a 5 stelle su ogni titolo (nuovo, salvato nel documento dell'utente).
 - **La riproduzione in streaming è stata tolta di proposito**: il sito gestisce le liste e rimanda alle piattaforme ufficiali.
 - **Pulsante “Guarda” configurabile**: genera lato server un URL di una sorgente autorizzata usando l'ID TMDB; per le serie passa anche stagione ed episodio.
-- **Player incorporato**: il pulsante apre `/guarda`, una pagina interna con iframe e un collegamento di riserva per l'apertura in una nuova scheda. La sorgente deve consentire l'incorporamento via iframe.
 - **La chiave TMDB non sta più nel browser**: le chiamate passano dal server (`lib/tmdb.ts` e la route `/api/tmdb/...`, che permette solo le poche chiamate necessarie).
 
 ## Requisiti
