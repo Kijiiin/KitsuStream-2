@@ -13,6 +13,7 @@ Stessi account, stesse liste, stesse cartelle, stessi progressi delle serie: leg
 - **La mia lista**: cartelle, schede "Da guardare" e "Completati", filtri, ordinamento, selezione multipla (sposta / completa / rimuovi), storico backup con ripristino, import da TV Time.
 - **Voto personale** da 1 a 5 stelle su ogni titolo (nuovo, salvato nel documento dell'utente).
 - **La riproduzione in streaming è stata tolta di proposito**: il sito gestisce le liste e rimanda alle piattaforme ufficiali.
+- **Pulsante “Guarda” configurabile**: genera lato server un URL di una sorgente autorizzata usando l'ID TMDB; per le serie passa anche stagione ed episodio.
 - **La chiave TMDB non sta più nel browser**: le chiamate passano dal server (`lib/tmdb.ts` e la route `/api/tmdb/...`, che permette solo le poche chiamate necessarie).
 
 ## Requisiti
@@ -45,8 +46,11 @@ npm run typecheck  # controllo TypeScript
 | `TMDB_READ_TOKEN` | TMDB → Impostazioni → API → "API Read Access Token" (consigliato) |
 | `TMDB_API_KEY` | **Già compilata** in `.env.example` con la chiave del vecchio sito. In alternativa si può usare il token qui sopra: ne basta una delle due. |
 | `NEXT_PUBLIC_FIREBASE_*` | **Già compilate** in `.env.example` con il `firebaseConfig` del vecchio sito (progetto `kitsustream-454e8`) |
+| `VIDEO_MOVIE_URL_TEMPLATE` | Template HTTPS autorizzato per i film, ad es. `https://video.example/movie/{tmdbId}` |
+| `VIDEO_TV_URL_TEMPLATE` | Template HTTPS autorizzato per gli episodi, ad es. `https://video.example/tv/{tmdbId}/{season}/{episode}` |
 
 Le variabili TMDB non hanno il prefisso `NEXT_PUBLIC_`: restano sul server e non arrivano mai al browser.
+Anche i due template video non devono avere il prefisso `NEXT_PUBLIC_`: il browser chiede un link temporaneo alla route `/api/watch-url`, che accetta solo ID TMDB e numeri di stagione/episodio validi.
 La configurazione web di Firebase invece è pubblica per natura (la sicurezza la fanno le regole di Firestore, vedi sotto).
 
 
