@@ -16,7 +16,12 @@ export function GET(request: NextRequest) {
 
   let target: WatchTarget;
   if (kind === "movie") {
-    target = { kind, tmdbId };
+    const position = params.get("startAt");
+    const startAt = position !== null && /^\d+$/.test(position) ? readPositiveInteger(position) : null;
+    if (position !== null && startAt === null) {
+      return NextResponse.json({ error: "Minutaggio non valido." }, { status: 400 });
+    }
+    target = startAt === null ? { kind, tmdbId } : { kind, tmdbId, startAt };
   } else {
     const season = readPositiveInteger(params.get("season"));
     const episode = readPositiveInteger(params.get("episode"));
