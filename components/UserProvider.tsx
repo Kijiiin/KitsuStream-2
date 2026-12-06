@@ -11,7 +11,7 @@ import {
 import { deleteDoc, doc, getDoc, onSnapshot, runTransaction, setDoc } from "firebase/firestore";
 import { auth, db, firebaseConfigured } from "@/lib/firebase";
 import { saveBackup, type BackupAction } from "@/lib/backup";
-import { sameItem } from "@/lib/format";
+import { formatDate, sameItem } from "@/lib/format";
 import type { ListItem, MediaType, TvProgress, UserDoc } from "@/lib/types";
 
 /** Un elemento della lista con la cartella in cui si trova (null = lista principale). */
@@ -38,6 +38,7 @@ interface Ctx {
   logout: () => Promise<void>;
   toggleSaved: (item: ListItem, source?: string) => Promise<boolean>;
   setCompleted: (items: { id: number | string; type: MediaType }[], completed: boolean, source?: string) => Promise<void>;
+  setCompletedDate: (item: ListItem, date: string) => Promise<void>;
   moveItems: (items: { id: number | string; type: MediaType }[], folder: string | null) => Promise<void>;
   removeItems: (items: { id: number | string; type: MediaType }[]) => Promise<void>;
   createFolder: (name: string) => Promise<void>;
@@ -182,6 +183,35 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
             : i;
         s.list = s.list.map(apply);
         for (const k of Object.keys(s.folders)) s.folders[k] = s.folders[k].map(apply);
+      });
+    },
+
+    setCompletedDate: async (target, date) => {
+      const midnight = new Date(`${date}T00:00:00.000Z`);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(midnight.getTime()) || midnight.toISOString().slice(0, 10) !== date) {
+        throw new Error("Scegli una data di visione valida.");
+      }
+      if (date > new Date().toLocaleDateString("sv-SE")) {
+        throw new Error("La data di visione non può essere futura.");
+      }
+
+      const details = `${label(target)} · ${formatDate(date, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}`;
+      await mutate("completed_date", details, "Completati", (store) => {
+        let found = false;
+        const apply = (item: ListItem): ListItem => {
+          if (!item.completed || !sameItem(item, target)) return item;
+          found = true;
+          const time = item.watched_at?.slice(10);
+          const retainedTime = time?.startsWith("T") ? date + time : "";
+          return {
+            ...item,
+            completedDate: date,
+            watched_at: Number.isFinite(Date.parse(retainedTime)) ? retainedTime : midnight.toISOString(),
+          };
+        };
+        store.list = store.list.map(apply);
+        for (const name of Object.keys(store.folders)) store.folders[name] = store.folders[name].map(apply);
+        if (!found) throw new Error("Il titolo non è più tra i completati.");
       });
     },
 
