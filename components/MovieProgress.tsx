@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { collection, deleteDoc, doc, onSnapshot, setDoc } from "firebase/firestore";
+import { collection, doc, onSnapshot, setDoc } from "firebase/firestore";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { db } from "@/lib/firebase";
 import { WatchButton } from "./WatchButton";
@@ -42,19 +42,77 @@ export function formatMoviePosition(seconds: number) {
   return `${Math.floor(minutes / 60)}.${String(minutes % 60).padStart(2, "0")}.${remainder}`;
 }
 
-export function useMoviePositions(uid: string | undefined) {
-  const [result, setResult] = useState<{ uid: string; movies: MoviePosition[] } | null>(null);
+type StoredPositions = Record<string, Record<string, unknown> | null>;
+
+function profile(uid: string) {
+  return doc(db(), "users", uid);
+}
+
+function storePosition(uid: string, id: number, value: Omit<MoviePosition, "id"> | null) {
+  return setDoc(profile(uid), { moviePositions: { [String(id)]: value } }, { merge: true });
+}
+
+function positionError(error: unknown, action: "salvare" | "rimuovere") {
+  const code = error && typeof error === "object" && "code" in error ? error.code : "";
+  if (code === "permission-denied") {
+    return "Firestore ha negato l’accesso al profilo (permission-denied).";
+  }
+  if (code === "unauthenticated") {
+    return "Sessione scaduta. Accedi di nuovo e riprova.";
+  }
+  if (code === "unavailable") {
+    return "Firestore non è raggiungibile. Controlla la connessione e riprova.";
+  }
+  return `Non è stato possibile ${action} il minutaggio. Riprova.`;
+}
+
+function useMoviePositionRecords(uid: string | undefined, id?: number) {
+  const cacheKey = uid ? `${uid}/${id ?? "all"}` : "";
+  const [current, setCurrent] = useState<{ cacheKey: string; positions: StoredPositions } | null>(null);
+  const [legacy, setLegacy] = useState<{ cacheKey: string; positions: StoredPositions } | null>(null);
+
   useEffect(() => {
     if (!uid) return;
-    return onSnapshot(positions(uid), (snapshot) => {
-      const movies = snapshot.docs.flatMap((entry) => {
-        const movie = readPosition(entry.id, entry.data());
-        return movie ? [movie] : [];
-      });
-      setResult({ uid, movies });
-    }, () => setResult({ uid, movies: [] }));
-  }, [uid]);
-  return uid ? (result?.uid === uid ? result.movies : null) : [];
+
+    const stopProfile = onSnapshot(profile(uid), (snapshot) => {
+      const data = snapshot.data()?.moviePositions;
+      const positions = data && typeof data === "object" && !Array.isArray(data) ? data as StoredPositions : {};
+      setCurrent({ cacheKey, positions });
+    }, () => setCurrent({ cacheKey, positions: {} }));
+
+    // I punti creati dalla prima versione restano disponibili anche dopo l'aggiornamento.
+    const unavailable = () => setLegacy({ cacheKey, positions: {} });
+    const stopLegacy = id === undefined
+      ? onSnapshot(positions(uid), (snapshot) => {
+          setLegacy({ cacheKey, positions: Object.fromEntries(snapshot.docs.map((entry) => [entry.id, entry.data()])) });
+        }, unavailable)
+      : onSnapshot(doc(positions(uid), String(id)), (snapshot) => {
+          const value = snapshot.data();
+          setLegacy({ cacheKey, positions: value ? { [snapshot.id]: value } : {} });
+        }, unavailable);
+
+    return () => {
+      stopProfile();
+      stopLegacy();
+    };
+  }, [uid, id, cacheKey]);
+
+  if (!uid) return [];
+  const profilePositions = current?.cacheKey === cacheKey ? current.positions : null;
+  const legacyPositions = legacy?.cacheKey === cacheKey ? legacy.positions : null;
+  if (!profilePositions || (!legacyPositions && (id === undefined || !Object.hasOwn(profilePositions, String(id))))) return null;
+
+  // Un valore null nel profilo rimuove anche un eventuale punto della prima versione.
+  const merged = { ...legacyPositions, ...profilePositions };
+  const entries = id === undefined ? Object.entries(merged) : [[String(id), merged[String(id)]]] as const;
+  return entries.flatMap(([movieId, value]) => {
+    const position = readPosition(movieId, value ?? undefined);
+    return position ? [position] : [];
+  });
+}
+
+export function useMoviePositions(uid: string | undefined) {
+  return useMoviePositionRecords(uid);
 }
 
 interface MovieProgressProps {
@@ -82,18 +140,13 @@ export function MovieProgress({ id, title, poster, children }: MovieProgressProp
 }
 
 function MovieProgressForm({ uid, id, title, poster, children }: MovieProgressProps & { uid: string }) {
-  const [saved, setSaved] = useState<MoviePosition | null | undefined>(undefined);
+  const records = useMoviePositionRecords(uid, id);
+  const saved = records?.[0];
   const [editing, setEditing] = useState(false);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
-  useEffect(() => onSnapshot(doc(positions(uid), String(id)), (snapshot) => {
-    setSaved(readPosition(snapshot.id, snapshot.data()));
-  }, () => {
-    setSaved(null);
-    setMessage("Minutaggio salvato non disponibile.");
-  }), [uid, id]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -109,12 +162,11 @@ function MovieProgressForm({ uid, id, title, poster, children }: MovieProgressPr
     setMessage("");
     try {
       const position = { title, poster, seconds, timestamp: Date.now() };
-      await setDoc(doc(positions(uid), String(id)), position);
-      setSaved({ id, ...position });
+      await storePosition(uid, id, position);
       setEditing(false);
       setMessage("Minutaggio salvato.");
-    } catch {
-      setMessage("Non è stato possibile salvare il minutaggio. Riprova.");
+    } catch (error) {
+      setMessage(positionError(error, "salvare"));
     } finally {
       setBusy(false);
     }
@@ -125,13 +177,12 @@ function MovieProgressForm({ uid, id, title, poster, children }: MovieProgressPr
     setBusy(true);
     setMessage("");
     try {
-      await deleteDoc(doc(positions(uid), String(id)));
-      setSaved(null);
+      await storePosition(uid, id, null);
       setInput("");
       setEditing(false);
       setMessage("Minutaggio rimosso.");
-    } catch {
-      setMessage("Non è stato possibile rimuovere il minutaggio. Riprova.");
+    } catch (error) {
+      setMessage(positionError(error, "rimuovere"));
     } finally {
       setBusy(false);
     }
@@ -140,7 +191,7 @@ function MovieProgressForm({ uid, id, title, poster, children }: MovieProgressPr
   return (
     <div style={{ display: "grid", gap: 8 }}>
       <div className="row" style={{ gap: 12 }}>
-        <WatchButton kind="movie" tmdbId={id} startAt={saved?.seconds} disabled={saved === undefined || busy} />
+        <WatchButton kind="movie" tmdbId={id} startAt={saved?.seconds} disabled={records === null || busy} />
         {children}
       </div>
       <div className="row">
