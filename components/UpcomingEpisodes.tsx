@@ -26,35 +26,15 @@ interface Release {
 }
 
 const WINDOW_DAYS = 60;
-const BATCH_SIZE = 8;
+const CONCURRENT_REQUESTS = 8;
+const REQUEST_TIMEOUT_MS = 12_000;
 
 async function getDetails<T>(path: string, signal: AbortSignal): Promise<T> {
-  const response = await fetch(`/api/tmdb/${path}`, { signal });
+  const response = await fetch(`/api/tmdb/${path}`, {
+    signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
+  });
   if (!response.ok) throw new Error("Impossibile recuperare la data di uscita");
   return response.json();
-}
-
-async function loadInBatches<T, R>(items: T[], load: (item: T) => Promise<R>, signal: AbortSignal) {
-  const values: R[] = [];
-  let failures = 0;
-
-  for (let offset = 0; offset < items.length && !signal.aborted; offset += BATCH_SIZE) {
-    const results = await Promise.allSettled(items.slice(offset, offset + BATCH_SIZE).map(load));
-    for (const result of results) {
-      if (result.status === "fulfilled") values.push(result.value);
-      else failures++;
-    }
-  }
-
-  return { values, failures };
-}
-
-async function getTitleDetails(title: Title, signal: AbortSignal) {
-  const path = `${title.type}/${title.id}`;
-  if (title.type === "movie") {
-    return { type: title.type, completed: title.completed, movie: await getDetails<MovieDetail>(path, signal) };
-  }
-  return { type: title.type, completed: title.completed, tv: await getDetails<TvDetail>(path, signal) };
 }
 
 function getMovieRelease(movie: MovieDetail | RawMedia, label: string): Release {
@@ -97,7 +77,14 @@ function getTvReleases(tv: TvDetail, completed: boolean): Release[] {
   return [...releases.values()];
 }
 
-async function loadReleases(titles: Title[], signal: AbortSignal) {
+interface CalendarResult {
+  releases: Release[];
+  checked: number;
+  failures: number;
+  total: number;
+}
+
+async function loadReleases(titles: Title[], signal: AbortSignal, onProgress?: (result: CalendarResult) => void) {
   const now = new Date();
   // TMDB restituisce giorni di calendario senza orario o fuso.
   const year = now.getFullYear();
@@ -106,51 +93,90 @@ async function loadReleases(titles: Title[], signal: AbortSignal) {
   const start = Date.UTC(year, month, day);
   const end = Date.UTC(year, month, day + WINDOW_DAYS);
   const releases = new Map<string, Release>();
-  const collections = new Map<number, Set<number>>();
+  const collections = new Map<number, Promise<Collection | null>>();
+  let failures = 0;
+  let checked = 0;
+  let nextTitle = 0;
 
   function addRelease(release: Release) {
     const date = Date.parse(release.date);
-    if (date >= start && date <= end) releases.set(release.key, release);
+    if (date < start || date > end || !Number.isFinite(date)) return false;
+
+    const existing = releases.get(release.key);
+    if (existing && existing.label === release.label && existing.date === release.date) return false;
+    if (existing && release.label === "Film") return false;
+
+    releases.set(release.key, release);
+    return true;
   }
 
-  const details = await loadInBatches(titles, (title) => getTitleDetails(title, signal), signal);
-  for (const detail of details.values) {
-    if (detail.type === "tv") {
-      getTvReleases(detail.tv, detail.completed).forEach(addRelease);
-      continue;
-    }
-
-    const movie = detail.movie;
-    if (!detail.completed) addRelease(getMovieRelease(movie, "Film"));
-
-    const collection = movie.belongs_to_collection;
-    if (collection) {
-      const saved = collections.get(collection.id) ?? new Set<number>();
-      saved.add(movie.id);
-      collections.set(collection.id, saved);
-    }
+  function snapshot(): CalendarResult {
+    return {
+      releases: [...releases.values()].sort((a, b) => a.date.localeCompare(b.date)),
+      checked,
+      failures,
+      total: titles.length,
+    };
   }
 
-  const sagas = await loadInBatches([...collections], async ([id, saved]) => {
-    const collection = await getDetails<Collection>(`collection/${id}`, signal);
-    const firstSavedDate = collection.parts
-      .flatMap((movie) => saved.has(movie.id) && movie.release_date ? [movie.release_date] : [])
-      .sort()[0];
-    if (!firstSavedDate) return [];
+  function publish() {
+    if (!signal.aborted) onProgress?.(snapshot());
+  }
+
+  function getCollection(id: number) {
+    const existing = collections.get(id);
+    if (existing) return existing;
+
+    const request = getDetails<Collection>(`collection/${id}`, signal).catch(() => {
+      failures++;
+      return null;
+    });
+    collections.set(id, request);
+    return request;
+  }
+
+  async function checkTitle(title: Title) {
+    if (title.type === "tv") {
+      const tv = await getDetails<TvDetail>(`tv/${title.id}`, signal);
+      getTvReleases(tv, title.completed).forEach(addRelease);
+      return;
+    }
+
+    const movie = await getDetails<MovieDetail>(`movie/${title.id}`, signal);
+    if (!title.completed && addRelease(getMovieRelease(movie, "Film"))) publish();
+
+    const collectionId = movie.belongs_to_collection?.id;
+    if (!collectionId || signal.aborted) return;
+
+    const collection = await getCollection(collectionId);
+    if (!collection) return;
+
+    const savedDate = collection.parts.find((part) => part.id === movie.id)?.release_date || movie.release_date;
+    if (!savedDate) return;
 
     // TMDB raggruppa i film in saghe. Le uscite successive possono includere prequel e spin-off.
-    return collection.parts
-      .filter((movie) => movie.release_date && movie.release_date > firstSavedDate)
-      .map((movie) => getMovieRelease(movie, "Film · Stessa saga"));
-  }, signal);
+    for (const part of collection.parts) {
+      if (part.release_date && part.release_date > savedDate) {
+        addRelease(getMovieRelease(part, "Film · Stessa saga"));
+      }
+    }
+  }
 
-  for (const saga of sagas.values) saga.forEach(addRelease);
+  async function worker() {
+    while (!signal.aborted && nextTitle < titles.length) {
+      const title = titles[nextTitle++];
+      try {
+        await checkTitle(title);
+      } catch {
+        failures++;
+      }
+      checked++;
+      publish();
+    }
+  }
 
-  return {
-    releases: [...releases.values()].sort((a, b) => a.date.localeCompare(b.date)),
-    failures: details.failures + sagas.failures,
-    total: titles.length + collections.size,
-  };
+  await Promise.all(Array.from({ length: Math.min(titles.length, CONCURRENT_REQUESTS) }, worker));
+  return snapshot();
 }
 
 function ReleaseList({ items }: { items: ListItem[] }) {
@@ -163,18 +189,16 @@ function ReleaseList({ items }: { items: ListItem[] }) {
       const completed = Boolean(item.completed) && (saved.get(key)?.completed ?? true);
       saved.set(key, { id, type: item.type, completed });
     }
-    return [...saved.values()];
+    return [...saved.values()].sort((a, b) => Number(a.completed) - Number(b.completed));
   }, [items]);
-  const [result, setResult] = useState<(Awaited<ReturnType<typeof loadReleases>> & { titles: Title[] }) | null>(null);
+  const [progress, setProgress] = useState<(CalendarResult & { titles: Title[] }) | null>(null);
 
   useEffect(() => {
     if (!titles.length) return;
     const controller = new AbortController();
     const { signal } = controller;
 
-    void loadReleases(titles, signal).then((result) => {
-      if (!signal.aborted) setResult({ ...result, titles });
-    });
+    void loadReleases(titles, signal, (result) => setProgress({ ...result, titles }));
     return () => controller.abort();
   }, [titles]);
 
@@ -182,24 +206,24 @@ function ReleaseList({ items }: { items: ListItem[] }) {
     return <p className="muted">Aggiungi un film o una serie alla tua lista per vedere le prossime uscite.</p>;
   }
 
-  if (!result || result.titles !== titles) {
-    return (
-      <div className="ep-grid" aria-busy="true" aria-label="Caricamento delle prossime uscite">
-        {[0, 1, 2].map((index) => <div key={index} className="ep-card" style={{ height: 132, opacity: 0.5 }} />)}
-      </div>
-    );
-  }
+  const result = progress?.titles === titles ? progress : null;
+  const loading = !result || result.checked < result.total;
 
   return (
     <>
-      {result.failures > 0 && (
+      {loading && (
         <p className="muted" role="status">
-          {result.failures === result.total
-            ? "Al momento non riesco a caricare le uscite. Riprova tra poco."
+          Sto cercando le prossime uscite… {result?.checked ?? 0} di {titles.length} titoli verificati.
+        </p>
+      )}
+      {!loading && result.failures > 0 && (
+        <p className="muted" role="status">
+          {result.releases.length === 0
+            ? "Nessuna uscita trovata. Non è stato possibile verificare tutti i titoli."
             : "Non è stato possibile verificare le date di alcuni titoli."}
         </p>
       )}
-      {result.releases.length > 0 ? (
+      {result && result.releases.length > 0 ? (
         <div className="ep-grid">
           {result.releases.map((release) => (
             <Link key={release.key} href={hrefFor(release.type, release.id)} className="ep-card">
@@ -214,10 +238,10 @@ function ReleaseList({ items }: { items: ListItem[] }) {
             </Link>
           ))}
         </div>
-      ) : result.failures < result.total && (
+      ) : !loading && result.failures === 0 && (
         <div className="empty" style={{ padding: 28 }}>
           <span className="muted">
-            {result.failures ? "Nessuna uscita trovata per i titoli verificati." : "Nessuna uscita prevista nei prossimi 60 giorni."}
+            Nessuna uscita prevista nei prossimi 60 giorni.
           </span>
         </div>
       )}
@@ -228,6 +252,7 @@ function ReleaseList({ items }: { items: ListItem[] }) {
 export function UpcomingEpisodes() {
   const { ready, user, items } = useUser();
   const [open, setOpen] = useState(false);
+  const [hasOpened, setHasOpened] = useState(false);
 
   return (
     <section className="section" style={{ gap: 16 }}>
@@ -238,21 +263,31 @@ export function UpcomingEpisodes() {
             Le uscite dei prossimi 60 giorni, anche per i titoli completati.
           </p>
         </div>
-        <button type="button" className="btn btn-outline btn-sm" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+        <button
+          type="button"
+          className="btn btn-outline btn-sm"
+          aria-expanded={open}
+          onClick={() => {
+            setHasOpened(true);
+            setOpen((value) => !value);
+          }}
+        >
           {open ? "Nascondi ↑" : "Mostra ↓"}
         </button>
       </div>
 
-      {open && (!ready ? (
-        <p className="muted" role="status">Caricamento della tua lista…</p>
-      ) : user ? (
-        <ReleaseList key={user.uid} items={items} />
-      ) : (
-        <div className="empty" style={{ padding: 28 }}>
-          <span className="muted">Accedi per vedere le prossime uscite dei titoli nella tua lista.</span>
-          <Link href="/accedi" className="btn btn-primary btn-sm">Accedi</Link>
-        </div>
-      ))}
+      <div hidden={!open}>
+        {hasOpened && (!ready ? (
+          <p className="muted" role="status">Caricamento della tua lista…</p>
+        ) : user ? (
+          <ReleaseList key={user.uid} items={items} />
+        ) : (
+          <div className="empty" style={{ padding: 28 }}>
+            <span className="muted">Accedi per vedere le prossime uscite dei titoli nella tua lista.</span>
+            <Link href="/accedi" className="btn btn-primary btn-sm">Accedi</Link>
+          </div>
+        ))}
+      </div>
     </section>
   );
 }
