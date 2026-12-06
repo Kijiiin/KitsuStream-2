@@ -3,6 +3,7 @@ import Link from "next/link";
 import { img, toListItem } from "@/lib/format";
 import { toCard, type Person, type ProvidersIT, type RawMedia } from "@/lib/tmdb";
 import type { MediaType } from "@/lib/types";
+import { ScrollableCarousel } from "./Carousel";
 import { MediaCard, Poster } from "./MediaCard";
 
 export function Backdrop({ path }: { path: string | null }) {
@@ -55,20 +56,17 @@ export function Providers({ data }: { data: ProvidersIT | undefined }) {
 export function CastRail({ cast }: { cast: Person[] }) {
   if (!cast.length) return null;
   return (
-    <section className="section" style={{ gap: 16 }}>
-      <h2 style={{ fontSize: 24, fontWeight: 600 }}>Cast</h2>
-      <div className="rail rail-people" style={{ gap: 16 }}>
-        {cast.slice(0, 16).map((c) => (
-          <Link key={`${c.id}-${c.character}`} href={`/troupe/${c.id}`} className="person-card">
-            <span className="face">
-              {c.profile_path ? <Image src={img(c.profile_path, "w185")!} alt="" fill sizes="84px" /> : initials(c.name)}
-            </span>
-            <span style={{ fontWeight: 600, fontSize: 14 }}>{c.name}</span>
-            {c.character && <span className="muted" style={{ fontSize: 12 }}>{c.character}</span>}
-          </Link>
-        ))}
-      </div>
-    </section>
+    <ScrollableCarousel title="Cast" trackClassName="rail-people" trackStyle={{ gap: 16 }}>
+      {cast.slice(0, 16).map((c) => (
+        <Link key={`${c.id}-${c.character}`} href={`/troupe/${c.id}`} className="person-card">
+          <span className="face">
+            {c.profile_path ? <Image src={img(c.profile_path, "w185")!} alt="" fill sizes="84px" /> : initials(c.name)}
+          </span>
+          <span style={{ fontWeight: 600, fontSize: 14 }}>{c.name}</span>
+          {c.character && <span className="muted" style={{ fontSize: 12 }}>{c.character}</span>}
+        </Link>
+      ))}
+    </ScrollableCarousel>
   );
 }
 
@@ -76,12 +74,9 @@ export function SimilarRail({ title, items, type }: { title: string; items: RawM
   const cards = items.filter((r) => r.poster_path).slice(0, 14).map((r) => toCard(r, type));
   if (!cards.length) return null;
   return (
-    <section className="section" style={{ gap: 16 }}>
-      <h2 style={{ fontSize: 24, fontWeight: 600 }}>{title}</h2>
-      <div className="rail">
-        {cards.map((c) => <MediaCard key={c.id} item={c} />)}
-      </div>
-    </section>
+    <ScrollableCarousel title={title}>
+      {cards.map((c) => <MediaCard key={c.id} item={c} />)}
+    </ScrollableCarousel>
   );
 }
 
