@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { cmp, epLabel, nextAfter, type Ep } from "@/lib/episodes";
-import { formatDate, img, tmdbIdOf } from "@/lib/format";
+import { img, tmdbIdOf } from "@/lib/format";
 import type { TvDetail } from "@/lib/tmdb";
 import { useUser } from "./UserProvider";
 
@@ -17,10 +17,8 @@ interface Row {
   order: number;
 }
 
-const DAY = 86400000;
-
-/** Le serie della tua lista con episodi appena usciti o in arrivo. */
-export function NewEpisodes() {
+/** Le serie iniziate dall'utente, ordinate dall'ultima ripresa. */
+export function ContinueWatching() {
   const { ready, user, items, getProgress } = useUser();
   const [rows, setRows] = useState<Row[] | null>(null);
 
@@ -34,7 +32,6 @@ export function NewEpisodes() {
     }
     let alive = true;
     (async () => {
-      const now = Date.now();
       const out = await Promise.all(
         series.map(async (s): Promise<Row | null> => {
           try {
@@ -42,22 +39,14 @@ export function NewEpisodes() {
             if (!res.ok) return null;
             const tv: TvDetail = await res.json();
             const p = await getProgress(s.id);
-            const last: Ep | null = p ? { season: p.lastSeason, episode: p.lastEpisode } : null;
+            if (!p) return null;
+            const last: Ep = { season: p.lastSeason, episode: p.lastEpisode };
             const next = nextAfter(last, tv.seasons);
             const aired = tv.last_episode_to_air;
-            const upcoming = tv.next_episode_to_air;
             const base = { id: s.id, title: tv.name, poster: img(tv.poster_path, "w185") };
 
             if (next && aired && cmp(next, { season: aired.season_number, episode: aired.episode_number }) <= 0) {
-              const airedAt = aired.air_date ? new Date(aired.air_date).getTime() : 0;
-              const recent = now - airedAt < 14 * DAY;
-              return { ...base, line: `${epLabel(next)} — da guardare`, tag: recent ? `Uscito ${formatDate(aired.air_date, { day: "numeric", month: "short" })}` : "Da recuperare", order: recent ? airedAt : airedAt - 365 * DAY };
-            }
-            if (upcoming?.air_date) {
-              const t = new Date(upcoming.air_date).getTime();
-              if (t - now < 21 * DAY) {
-                return { ...base, line: epLabel({ season: upcoming.season_number, episode: upcoming.episode_number }), tag: `Esce ${formatDate(upcoming.air_date, { weekday: "long", day: "numeric", month: "short" })}`, order: now - (t - now) - 30 * DAY };
-              }
+              return { ...base, line: `Prossimo: ${epLabel(next)}`, tag: `Hai visto fino a ${epLabel(last)}`, order: p.timestamp ?? 0 };
             }
             return null;
           } catch {
@@ -78,12 +67,12 @@ export function NewEpisodes() {
   return (
     <section className="section">
       <div className="section-head">
-        <h2>Nuovi episodi per te</h2>
+        <h2>Continua a guardare</h2>
         {user && <Link href="/lista" className="muted" style={{ fontSize: 14 }}>La mia lista</Link>}
       </div>
       {!user ? (
         <div className="empty" style={{ padding: 32 }}>
-          <span className="muted">Accedi e salva le tue serie: qui vedrai gli episodi nuovi da guardare.</span>
+          <span className="muted">Accedi per riprendere le serie che stai seguendo.</span>
           <Link href="/accedi" className="btn btn-primary btn-sm">Accedi</Link>
         </div>
       ) : rows === null ? (
@@ -92,7 +81,7 @@ export function NewEpisodes() {
         </div>
       ) : rows.length === 0 ? (
         <div className="empty" style={{ padding: 32 }}>
-          <span className="muted">Nessun episodio nuovo per le serie nella tua lista. Sei in pari!</span>
+          <span className="muted">Non hai ancora serie da riprendere. Segna un episodio come visto per trovarla qui.</span>
         </div>
       ) : (
         <div className="ep-grid">
