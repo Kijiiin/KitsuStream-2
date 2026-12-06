@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { formatRating, hrefFor, toListItem, yearOf } from "@/lib/format";
 import { genreName } from "@/lib/genres";
 import type { CardItem, MediaType } from "@/lib/types";
@@ -11,6 +11,14 @@ import { ChevronLeft, ChevronRight } from "./Icons";
 import { SaveHeart } from "./SaveHeart";
 
 const INTERVAL = 6000;
+
+const controlSurface: CSSProperties = {
+  color: "var(--text)",
+  background: "rgba(15, 12, 33, 0.58)",
+  backdropFilter: "blur(10px)",
+  boxShadow: "inset 0 0 0 1px rgba(255, 255, 255, 0.14)",
+  pointerEvents: "auto",
+};
 
 export function HeroCarousel({ trending }: { trending: Record<MediaType, CardItem[]> }) {
   const [preferredKind, setPreferredKind] = useState<MediaType>("movie");
@@ -71,15 +79,34 @@ export function HeroCarousel({ trending }: { trending: Record<MediaType, CardIte
         if (!event.currentTarget.contains(event.relatedTarget)) setPaused(false);
       }}
     >
-      <div className="section-head" style={{ padding: "12px 16px 0", gap: 10 }}>
-        <div className="seg" role="group" aria-label="Tipo di tendenze">
-          <button type="button" aria-pressed={kind === "movie"} disabled={!trending.movie.length} onClick={() => pickKind("movie")}>Film</button>
-          <button type="button" aria-pressed={kind === "tv"} disabled={!trending.tv.length} onClick={() => pickKind("tv")}>Serie TV</button>
+      <div
+        className="section-head"
+        style={{
+          position: "absolute", top: 14, insetInline: "clamp(12px, 3vw, 48px)", zIndex: 2,
+          gap: 8, flexWrap: "nowrap", pointerEvents: "none",
+        }}
+      >
+        <div className="seg" role="group" aria-label="Tipo di tendenze" style={controlSurface}>
+          {(["movie", "tv"] as const).map((type) => (
+            <button
+              key={type}
+              type="button"
+              aria-pressed={kind === type}
+              disabled={!trending[type].length}
+              onClick={() => pickKind(type)}
+              style={{
+                height: 34, padding: "0 12px", whiteSpace: "nowrap", color: "var(--text)",
+                background: kind === type ? "rgba(255, 255, 255, 0.16)" : "transparent",
+              }}
+            >
+              {type === "movie" ? "Film" : "Serie TV"}
+            </button>
+          ))}
         </div>
         {n > 1 && (
-          <div className="row" style={{ marginLeft: "auto", gap: 6 }}>
-            <button type="button" className="icon-btn" style={{ background: "var(--surface-2)" }} aria-label="In evidenza precedente" onClick={() => go(index - 1)}><ChevronLeft /></button>
-            <button type="button" className="icon-btn" style={{ background: "var(--surface-2)" }} aria-label="In evidenza successivo" onClick={() => go(index + 1)}><ChevronRight /></button>
+          <div className="row" style={{ marginLeft: "auto", gap: 6, flexWrap: "nowrap" }}>
+            <button type="button" className="icon-btn" style={controlSurface} aria-label="In evidenza precedente" onClick={() => go(index - 1)}><ChevronLeft /></button>
+            <button type="button" className="icon-btn" style={controlSurface} aria-label="In evidenza successivo" onClick={() => go(index + 1)}><ChevronRight /></button>
           </div>
         )}
       </div>
@@ -103,7 +130,7 @@ export function HeroCarousel({ trending }: { trending: Record<MediaType, CardIte
           const left = slides[(i + 1) % n];
           const right = slides[(i + 2) % n];
           return (
-            <div key={`${s.type}-${s.id}`} className="hero-slide" aria-hidden={!active} aria-roledescription="slide" aria-label={`${i + 1} di ${n}`}>
+            <div key={`${s.type}-${s.id}`} className="hero-slide" style={{ paddingTop: 72 }} aria-hidden={!active} aria-roledescription="slide" aria-label={`${i + 1} di ${n}`}>
               {s.backdrop && (
                 <div className="hero-backdrop" aria-hidden="true">
                   <Image src={s.backdrop} alt="" fill sizes="100vw" priority={i === 0} style={{ objectFit: "cover" }} />
