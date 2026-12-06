@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ScrollableCarousel } from "@/components/Carousel";
 import { HeroCarousel } from "@/components/HeroCarousel";
 import { ContinueWatching } from "@/components/NewEpisodes";
 import { UpcomingEpisodes } from "@/components/UpcomingEpisodes";
@@ -41,11 +42,11 @@ export default async function Home() {
 
       <UpcomingEpisodes />
 
-      <nav aria-label="Generi" className="rail" style={{ gap: 10, padding: 0 }}>
+      <ScrollableCarousel title="Generi" navigation trackStyle={{ gap: 10, padding: 0 }}>
         {GENRES.movie.map((g) => (
           <Link key={g.id} href={`/film?generi=${g.id}`} className="chip" style={{ flex: "0 0 auto" }}>{g.name}</Link>
         ))}
-      </nav>
+      </ScrollableCarousel>
 
       <Rail
         title="Popolari ora"
