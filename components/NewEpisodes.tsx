@@ -5,20 +5,18 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { cmp, epLabel, nextAfter, type Ep } from "@/lib/episodes";
 import { hrefFor, img, tmdbIdOf } from "@/lib/format";
-import type { MediaType } from "@/lib/types";
-import { formatMoviePosition, useMoviePositions } from "./MovieProgress";
+import { formatMoviePosition, removeMoviePosition, useMoviePositions } from "./MovieProgress";
 import type { TvDetail } from "@/lib/tmdb";
 import { useUser } from "./UserProvider";
+import { WatchButton } from "./WatchButton";
 
-interface Row {
+type Row = {
   id: number;
-  type: MediaType;
   title: string;
   poster: string | null;
-  line: string;
   tag: string;
   order: number;
-}
+} & ({ type: "movie"; seconds: number } | { type: "tv"; line: string });
 
 /** Film e serie da riprendere, ordinati per ultimo avanzamento. */
 export function ContinueWatching() {
@@ -71,7 +69,7 @@ export function ContinueWatching() {
     type: "movie",
     title: movie.title,
     poster: movie.poster,
-    line: `Riprendi da ${formatMoviePosition(movie.seconds)}`,
+    seconds: movie.seconds,
     tag: "Film",
     order: movie.timestamp,
   }));
@@ -101,18 +99,63 @@ export function ContinueWatching() {
         </div>
       ) : (
         <div className="ep-grid">
-          {rows.map((r) => (
-            <Link key={`${r.type}-${r.id}`} href={hrefFor(r.type, r.id)} className="ep-card">
-              <span className="thumb">{r.poster && <Image src={r.poster} alt="" fill sizes="72px" />}</span>
-              <span className="info">
-                <span className="name">{r.title}</span>
-                <span className="muted" style={{ fontSize: 14 }}>{r.line}</span>
-                <span className="tag">{r.tag}</span>
-              </span>
+          {rows.map((row) => row.type === "movie" ? (
+            <MovieResumeCard key={`movie-${row.id}`} row={row} uid={user.uid} />
+          ) : (
+            <Link key={`tv-${row.id}`} href={hrefFor("tv", row.id)} className="ep-card">
+              <ResumeInfo row={row} />
             </Link>
           ))}
         </div>
       )}
     </section>
+  );
+}
+
+function ResumeInfo({ row }: { row: Row }) {
+  return (
+    <>
+      <span className="thumb">{row.poster && <Image src={row.poster} alt="" fill sizes="72px" />}</span>
+      <span className="info">
+        <span className="name">{row.title}</span>
+        {row.type === "tv" && <span className="muted" style={{ fontSize: 14 }}>{row.line}</span>}
+        <span className="tag">{row.tag}</span>
+      </span>
+    </>
+  );
+}
+
+function MovieResumeCard({ row, uid }: { row: Extract<Row, { type: "movie" }>; uid: string }) {
+  const [removing, setRemoving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function remove() {
+    if (removing) return;
+    setRemoving(true);
+    setError("");
+    try {
+      await removeMoviePosition(uid, row.id);
+    } catch {
+      setError("Non è stato possibile rimuovere il punto. Riprova.");
+    } finally {
+      setRemoving(false);
+    }
+  }
+
+  return (
+    <article className="ep-card" style={{ display: "grid", alignItems: "stretch", gap: 12 }}>
+      <Link href={hrefFor("movie", row.id)} style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0 }}>
+        <ResumeInfo row={row} />
+      </Link>
+      <div className="row" style={{ alignSelf: "end", gap: 8 }}>
+        <WatchButton kind="movie" tmdbId={row.id} startAt={row.seconds} compact disabled={removing}
+          label={`Riprendi da ${formatMoviePosition(row.seconds)}`} />
+        <button type="button" className="btn btn-outline btn-xs" onClick={() => void remove()} disabled={removing}
+          aria-label={`Rimuovi il punto salvato per ${row.title}`}>
+          {removing ? "Rimozione…" : "Rimuovi punto"}
+        </button>
+      </div>
+      {error && <span className="muted" role="status" style={{ fontSize: 13 }}>{error}</span>}
+    </article>
   );
 }
