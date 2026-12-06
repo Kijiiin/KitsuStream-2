@@ -52,6 +52,10 @@ function storePosition(uid: string, id: number, value: Omit<MoviePosition, "id">
   return setDoc(profile(uid), { moviePositions: { [String(id)]: value } }, { merge: true });
 }
 
+export function removeMoviePosition(uid: string, id: number) {
+  return storePosition(uid, id, null);
+}
+
 function positionError(error: unknown, action: "salvare" | "rimuovere") {
   const code = error && typeof error === "object" && "code" in error ? error.code : "";
   if (code === "permission-denied") {
@@ -100,7 +104,12 @@ function useMoviePositionRecords(uid: string | undefined, id?: number) {
   if (!uid) return [];
   const profilePositions = current?.cacheKey === cacheKey ? current.positions : null;
   const legacyPositions = legacy?.cacheKey === cacheKey ? legacy.positions : null;
-  if (!profilePositions || (!legacyPositions && (id === undefined || !Object.hasOwn(profilePositions, String(id))))) return null;
+  if (!profilePositions) return null;
+
+  const hasSavedPosition = id === undefined
+    ? Object.values(profilePositions).some(Boolean)
+    : Object.hasOwn(profilePositions, String(id));
+  if (!legacyPositions && !hasSavedPosition) return null;
 
   // Un valore null nel profilo rimuove anche un eventuale punto della prima versione.
   const merged = { ...legacyPositions, ...profilePositions };
@@ -177,7 +186,7 @@ function MovieProgressForm({ uid, id, title, poster, children }: MovieProgressPr
     setBusy(true);
     setMessage("");
     try {
-      await storePosition(uid, id, null);
+      await removeMoviePosition(uid, id);
       setInput("");
       setEditing(false);
       setMessage("Minutaggio rimosso.");
