@@ -1,0 +1,59 @@
+import Link from "next/link";
+import { HeroCarousel } from "@/components/HeroCarousel";
+import { NewEpisodes } from "@/components/NewEpisodes";
+import { Rail } from "@/components/Rail";
+import { TmdbNotice } from "@/components/TmdbNotice";
+import { GENRES } from "@/lib/genres";
+import { getCatalog, getTrending } from "@/lib/tmdb";
+
+export const revalidate = 3600;
+
+async function load() {
+  const [trending, popMovie, popTv, topMovie, topTv] = await Promise.all([
+    getTrending(),
+    getCatalog("movie", "popolari", [], 1),
+    getCatalog("tv", "popolari", [], 1),
+    getCatalog("movie", "piu-votati", [], 1),
+    getCatalog("tv", "piu-votati", [], 1),
+  ]);
+  return { trending, popMovie, popTv, topMovie, topTv };
+}
+
+export default async function Home() {
+  let data: Awaited<ReturnType<typeof load>>;
+  try {
+    data = await load();
+  } catch (e) {
+    return (
+      <div className="container page">
+        <TmdbNotice error={e} />
+      </div>
+    );
+  }
+  const { trending, popMovie, popTv, topMovie, topTv } = data;
+
+  return (
+    <div className="container page" style={{ gap: 44, paddingTop: 8 }}>
+      <HeroCarousel slides={trending.slice(0, 5)} />
+
+      <NewEpisodes />
+
+      <nav aria-label="Generi" className="rail" style={{ gap: 10, padding: 0 }}>
+        {GENRES.movie.map((g) => (
+          <Link key={g.id} href={`/film?generi=${g.id}`} className="chip" style={{ flex: "0 0 auto" }}>{g.name}</Link>
+        ))}
+      </nav>
+
+      <Rail
+        title="Popolari ora"
+        data={{ movie: popMovie.items, tv: popTv.items }}
+        allHref={{ movie: "/film", tv: "/serie" }}
+      />
+      <Rail
+        title="Più votati"
+        data={{ movie: topMovie.items, tv: topTv.items }}
+        allHref={{ movie: "/film?ordina=piu-votati", tv: "/serie?ordina=piu-votati" }}
+      />
+    </div>
+  );
+}
