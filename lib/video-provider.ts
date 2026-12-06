@@ -1,5 +1,5 @@
 export type WatchTarget =
-  | { kind: "movie"; tmdbId: number }
+  | { kind: "movie"; tmdbId: number; startAt?: number }
   | { kind: "tv"; tmdbId: number; season: number; episode: number };
 
 type TemplateName = "VIDEO_MOVIE_URL_TEMPLATE" | "VIDEO_TV_URL_TEMPLATE";
@@ -11,7 +11,7 @@ function getTemplate(name: TemplateName) {
 }
 
 function isPositiveInteger(value: number) {
-  return Number.isInteger(value) && value > 0;
+  return Number.isSafeInteger(value) && value > 0;
 }
 
 /**
@@ -28,5 +28,11 @@ export function createWatchUrl(target: WatchTarget) {
   const url = template.replace(/\{(tmdbId|season|episode)\}/g, (_, key: keyof WatchTarget) => String(target[key] ?? ""));
   const parsed = new URL(url);
   if (parsed.protocol !== "https:") throw new Error("La sorgente video deve usare HTTPS.");
+  if (target.kind === "movie" && target.startAt !== undefined) {
+    if (!isPositiveInteger(target.startAt)) throw new Error("Minutaggio non valido.");
+    parsed.searchParams.delete("startAt");
+    parsed.searchParams.append("startAt", String(target.startAt));
+  }
+
   return parsed.toString();
 }
