@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { formatRating, hrefFor, toListItem, yearOf } from "@/lib/format";
 import { genreName } from "@/lib/genres";
 import type { CardItem } from "@/lib/types";
+import { useCarouselDrag } from "./Carousel";
 import { ChevronLeft, ChevronRight } from "./Icons";
 import { SaveHeart } from "./SaveHeart";
 
@@ -14,25 +15,42 @@ const INTERVAL = 6000;
 export function HeroCarousel({ slides }: { slides: CardItem[] }) {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [dragOffset, setDragOffset] = useState<number | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const n = slides.length;
 
   const go = useCallback((i: number) => setIndex(((i % n) + n) % n), [n]);
 
+  const drag = useCarouselDrag({
+    enabled: n > 1,
+    touch: true,
+    onMove(element, offset) {
+      const boundary = (index === 0 && offset > 0) || (index === n - 1 && offset < 0);
+      const distance = Math.min(Math.abs(offset), element.clientWidth);
+      setDragOffset(Math.sign(offset) * distance * (boundary ? 0.22 : 1));
+    },
+    onEnd(element, offset, cancelled) {
+      setDragOffset(null);
+      if (!cancelled && Math.abs(offset) >= Math.min(60, element.clientWidth * 0.15)) {
+        go(index + (offset < 0 ? 1 : -1));
+      }
+    },
+  });
+
   // Avanza da solo ogni 6 secondi; ripartenza del timer a ogni cambio.
   useEffect(() => {
-    if (paused || n < 2) return;
+    if (paused || dragOffset !== null || n < 2) return;
     timer.current = setInterval(() => setIndex((i) => (i + 1) % n), INTERVAL);
     return () => {
       if (timer.current) clearInterval(timer.current);
     };
-  }, [paused, n, index]);
+  }, [paused, dragOffset, n, index]);
 
   if (!n) return null;
 
   return (
     <section
-      className={`hero${paused ? " is-paused" : ""}`}
+      className={`hero${(paused || dragOffset !== null) ? " is-paused" : ""}`}
       aria-roledescription="carosello"
       aria-label="In evidenza"
       onMouseEnter={() => setPaused(true)}
@@ -40,7 +58,18 @@ export function HeroCarousel({ slides }: { slides: CardItem[] }) {
       onFocus={() => setPaused(true)}
       onBlur={() => setPaused(false)}
     >
-      <div className="hero-track" style={{ transform: `translateX(-${index * 100}%)` }}>
+      <div
+        className="hero-track"
+        style={{
+          transform: `translateX(calc(${-index * 100}% + ${dragOffset ?? 0}px))`,
+          cursor: n > 1 ? (dragOffset === null ? "grab" : "grabbing") : undefined,
+          transition: dragOffset === null ? undefined : "none",
+          userSelect: n > 1 ? "none" : undefined,
+          touchAction: "pan-y",
+        }}
+        onDragStart={(event) => { if (n > 1) event.preventDefault(); }}
+        {...drag}
+      >
         {slides.map((s, i) => {
           const active = i === index;
           const tab = active ? 0 : -1;
@@ -85,9 +114,13 @@ export function HeroCarousel({ slides }: { slides: CardItem[] }) {
             </button>
           ))}
         </div>
-        <button className="icon-btn" style={{ background: "var(--surface-2)" }} aria-label="Precedente" onClick={() => go(index - 1)}><ChevronLeft /></button>
-        <button className="icon-btn" style={{ background: "var(--surface-2)" }} aria-label="Successivo" onClick={() => go(index + 1)}><ChevronRight /></button>
       </div>
+      {n > 1 && (
+        <div className="row" style={{ position: "absolute", top: 12, right: 12, gap: 6 }}>
+          <button type="button" className="icon-btn" style={{ background: "var(--surface-2)" }} aria-label="In evidenza precedente" onClick={() => go(index - 1)}><ChevronLeft /></button>
+          <button type="button" className="icon-btn" style={{ background: "var(--surface-2)" }} aria-label="In evidenza successivo" onClick={() => go(index + 1)}><ChevronRight /></button>
+        </div>
+      )}
     </section>
   );
 }
