@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ListItem } from "@/lib/types";
 import { CheckIcon, PlayIcon } from "./Icons";
 import { SaveHeart } from "./SaveHeart";
+import { recordRecentDetail } from "./RecentDetails";
 import { useUser } from "./UserProvider";
 
 /** Bottoni della scheda: trailer, salva, visto, cartella, voto. */
@@ -18,6 +19,11 @@ export function DetailActions({ item, trailerKey, trailerTitle, showSeen = true 
   const source = item.type === "movie" ? "Dettaglio Film" : "Dettaglio Serie";
   const folders = Object.keys(data?.folders ?? {});
   const rating = data?.ratings?.[`${item.type}_${item.id}`] ?? 0;
+
+  const { id, type, title, poster, year } = item;
+  useEffect(() => {
+    if (typeof id === "number") recordRecentDetail({ id, type, title, poster, year });
+  }, [id, type, title, poster, year]);
 
   useEffect(() => {
     if (!trailer) return;
