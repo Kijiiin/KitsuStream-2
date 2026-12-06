@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { RecentDetails } from "@/components/RecentDetails";
 import { MediaCard } from "@/components/MediaCard";
 import { TmdbNotice } from "@/components/TmdbNotice";
 import { formatRating, yearOf } from "@/lib/format";
@@ -23,8 +24,13 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
     <div className="container page" style={{ gap: 28 }}>
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <h1 className="page-title">{q ? `Risultati per «${q}»` : "Cerca"}</h1>
-        {!q && <p className="muted" style={{ margin: 0 }}>Scrivi un titolo nella barra in alto.</p>}
+        {q ? (
+          <Link href="/cerca#schede-recenti" className="btn btn-outline btn-sm" style={{ alignSelf: "flex-start" }}>Ultime schede aperte</Link>
+        ) : (
+          <p className="muted" style={{ margin: 0 }}>Scrivi un titolo nella barra in alto.</p>
+        )}
       </div>
+      {!q && <RecentDetails />}
       {error ? <TmdbNotice error={error} /> : null}
       {res && res.people.length > 0 && (
         <div className="row">
