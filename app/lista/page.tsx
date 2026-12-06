@@ -1,12 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckIcon } from "@/components/Icons";
 import { Poster } from "@/components/MediaCard";
 import { useUser, type Located } from "@/components/UserProvider";
 import { deleteBackup, downloadJson, loadBackups, type Backup } from "@/lib/backup";
 import { formatDate, formatRating, hrefFor, tmdbIdOf } from "@/lib/format";
+import { GENRES } from "@/lib/genres";
+import type { MovieDetail } from "@/lib/tmdb";
 import { convertTvTime, parseTvTime } from "@/lib/tvtime";
 import type { ListItem, MediaType } from "@/lib/types";
 
@@ -26,7 +29,7 @@ export default function ListaPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [adding, setAdding] = useState(false);
   const [newFolder, setNewFolder] = useState("");
-  const [modal, setModal] = useState<null | "backup" | "import">(null);
+  const [modal, setModal] = useState<null | "backup" | "import" | "random">(null);
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("backup")) setModal("backup");
@@ -82,6 +85,7 @@ export default function ListaPage() {
           <span className="muted" style={{ fontSize: 14 }}>{todoN} da guardare · {doneN} completati · {folderNames.length} cartelle</span>
         </div>
         <div className="row">
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setModal("random")}>Scegli un film per me</button>
           <button className="btn btn-outline btn-sm" onClick={() => setModal("import")}>Importa da TV Time</button>
           <button className="btn btn-sm" onClick={() => setModal("backup")}>Storico backup</button>
         </div>
@@ -229,9 +233,191 @@ export default function ListaPage() {
         </section>
       </div>
 
+      {modal === "random" && <RandomMovieDialog items={items} folderNames={folderNames} onClose={() => setModal(null)} />}
       {modal === "backup" && <BackupDrawer onClose={() => setModal(null)} />}
       {modal === "import" && <ImportDialog onClose={() => setModal(null)} />}
     </div>
+  );
+}
+
+type FolderMode = "all" | "include" | "exclude";
+
+function RandomMovieDialog({
+  items, folderNames, onClose,
+}: {
+  items: Located[];
+  folderNames: string[];
+  onClose: () => void;
+}) {
+  const router = useRouter();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const request = useRef<AbortController | null>(null);
+  const genresByMovie = useRef(new Map<number, number[]>());
+  const [genre, setGenre] = useState("");
+  const [folderMode, setFolderMode] = useState<FolderMode>("all");
+  const [folders, setFolders] = useState<Set<string | null>>(() => new Set());
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    dialog.current?.showModal();
+    return () => request.current?.abort();
+  }, []);
+
+  const movieIds = new Set<number>();
+  for (const item of items) {
+    if (item.type !== "movie" || item.completed) continue;
+    if (folderMode === "include" && !folders.has(item.folder)) continue;
+    if (folderMode === "exclude" && folders.has(item.folder)) continue;
+    const id = tmdbIdOf(item);
+    if (id !== null && Number.isSafeInteger(id) && id > 0) movieIds.add(id);
+  }
+
+  function openMovie(id: number) {
+    dialog.current?.close();
+    router.push(hrefFor("movie", id));
+  }
+
+  async function pickMovie() {
+    if (request.current || !movieIds.size) return;
+
+    const candidates = [...movieIds];
+    if (!genre) {
+      openMovie(candidates[Math.floor(Math.random() * candidates.length)]);
+      return;
+    }
+
+    // Mescola prima di verificare i generi, così ogni film compatibile ha la stessa probabilità.
+    for (let index = candidates.length - 1; index > 0; index--) {
+      const other = Math.floor(Math.random() * (index + 1));
+      [candidates[index], candidates[other]] = [candidates[other], candidates[index]];
+    }
+
+    const controller = new AbortController();
+    request.current = controller;
+    setBusy(true);
+    setMessage("");
+
+    let incomplete = false;
+    const batchSize = 6;
+    const genreId = Number(genre);
+    try {
+      for (let offset = 0; offset < candidates.length; offset += batchSize) {
+        const batch = candidates.slice(offset, offset + batchSize);
+        const results = await Promise.allSettled(batch.map(async (id) => {
+          let genres = genresByMovie.current.get(id);
+          if (!genres) {
+            const response = await fetch(`/api/tmdb/movie/${id}`, {
+              signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]),
+            });
+            if (!response.ok) throw new Error("Generi non disponibili");
+            const movie: Pick<MovieDetail, "genres"> = await response.json();
+            genres = movie.genres.map((entry) => entry.id);
+            genresByMovie.current.set(id, genres);
+          }
+          return genres.includes(genreId);
+        }));
+        if (controller.signal.aborted) return;
+
+        const match = results.findIndex((result) => result.status === "fulfilled" && result.value);
+        if (match >= 0) {
+          openMovie(batch[match]);
+          return;
+        }
+        incomplete ||= results.some((result) => result.status === "rejected");
+      }
+
+      setMessage(incomplete
+        ? "Non è stato possibile verificare tutti i film. Riprova tra poco."
+        : "Nessun film da guardare corrisponde al genere scelto.");
+    } finally {
+      if (!controller.signal.aborted) setBusy(false);
+      request.current = null;
+    }
+  }
+
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby="random-movie-title"
+      onClose={onClose}
+      onCancel={() => request.current?.abort()}
+      style={{
+        padding: 0, border: 0, borderRadius: 24, background: "transparent", color: "var(--text)",
+        width: "min(560px, calc(100% - 32px))", maxHeight: "calc(100% - 32px)",
+      }}
+    >
+      <form className="dialog" onSubmit={(event) => {
+        event.preventDefault();
+        void pickMovie();
+      }}>
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <h2 id="random-movie-title" style={{ fontSize: 22 }}>Scegli un film per me</h2>
+          <button type="button" className="btn btn-sm" onClick={() => {
+            request.current?.abort();
+            dialog.current?.close();
+          }}>Chiudi ✕</button>
+        </div>
+
+        <label className="row" style={{ justifyContent: "space-between" }}>
+          Genere
+          <select className="input" value={genre} disabled={busy} onChange={(event) => {
+            setGenre(event.target.value);
+            setMessage("");
+          }}>
+            <option value="">Qualsiasi genere</option>
+            {GENRES.movie.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+          </select>
+        </label>
+
+        <label className="row" style={{ justifyContent: "space-between" }}>
+          Cartelle
+          <select className="input" value={folderMode} disabled={busy} onChange={(event) => {
+            setFolderMode(event.target.value as FolderMode);
+            setMessage("");
+          }}>
+            <option value="all">Tutta la lista</option>
+            <option value="include">Solo quelle selezionate</option>
+            <option value="exclude">Escludi quelle selezionate</option>
+          </select>
+        </label>
+
+        {folderMode !== "all" && (
+          <fieldset disabled={busy} style={{ border: 0, padding: 0 }}>
+            <legend className="sr-only">Seleziona le cartelle</legend>
+            <div className="row">
+              {[null, ...folderNames].map((name) => (
+                <label key={name === null ? "main" : `folder-${name}`} className="row" style={{ gap: 6 }}>
+                  <input type="checkbox" checked={folders.has(name)} onChange={(event) => {
+                    const checked = event.target.checked;
+                    setFolders((previous) => {
+                      const next = new Set(previous);
+                      if (checked) next.add(name);
+                      else next.delete(name);
+                      return next;
+                    });
+                    setMessage("");
+                  }} />
+                  {name ?? "Senza cartella"}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
+
+        {!movieIds.size && (
+          <p className="muted" role="status">
+            {folderMode === "include" && !folders.size
+              ? "Seleziona almeno una cartella o la voce Senza cartella."
+              : "Nessun film da guardare nelle cartelle scelte."}
+          </p>
+        )}
+        {message && <p className="muted" role="status">{message}</p>}
+        <button type="submit" className="btn btn-primary" disabled={busy || !movieIds.size}>
+          {busy ? "Cerco un film…" : "Pesca un film"}
+        </button>
+      </form>
+    </dialog>
   );
 }
 
