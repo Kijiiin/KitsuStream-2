@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { CheckIcon } from "@/components/Icons";
+import { CheckIcon, ChevronRight } from "@/components/Icons";
 import { Poster } from "@/components/MediaCard";
 import { useUser, type Located } from "@/components/UserProvider";
 import { deleteBackup, downloadJson, loadBackups, type Backup } from "@/lib/backup";
@@ -93,6 +93,22 @@ export default function ListaPage() {
         </div>
       </div>
 
+      <Link
+        href="/lista/diario"
+        className="row"
+        style={{
+          justifyContent: "space-between", gap: "10px 20px", padding: "16px 20px", borderRadius: 18,
+          border: "1px solid #815541", color: "#fff1e0",
+          background: "radial-gradient(ellipse at 86% 0%, #703d31, transparent 70%), #2a1c20",
+        }}
+      >
+        <span style={{ display: "grid", gap: 3 }}>
+          <strong style={{ fontFamily: "var(--font-display)", fontSize: 20 }}>Diario di visione</strong>
+          <span style={{ fontSize: 14, color: "#e9c9b8" }}>Le tue locandine, mese per mese</span>
+        </span>
+        <span className="btn btn-primary btn-sm" aria-hidden="true">Apri <ChevronRight size={16} /></span>
+      </Link>
+
       <div className="split">
         <aside aria-label="Cartelle">
           <div className="side-label">CARTELLE</div>
@@ -150,9 +166,6 @@ export default function ListaPage() {
               {([["all", "Tutti"], ["movie", "Film"], ["tv", "Serie TV"]] as const).map(([k, l]) => (
                 <button key={k} className="pill" aria-pressed={kind === k} onClick={() => setKind(k)}>{l}</button>
               ))}
-              {tab === "done" && (
-                <Link href="/lista/diario" className="btn btn-outline btn-sm">Diario di visione</Link>
-              )}
               <label className="row muted" style={{ gap: 8, fontSize: 13 }}>
                 Ordina
                 <select className="input" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
