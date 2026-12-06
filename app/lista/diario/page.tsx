@@ -1,146 +1,167 @@
-.diary {
-  --amber: #ffbd8b;
-  --ink: #fff1e0;
-  --quiet: #d8bab0;
-  --edge: #694a43;
-  border: 1px solid #6f4a3e;
-  border-radius: 22px;
-  overflow: hidden;
-  color: var(--ink);
-  background: #21171b;
+"use client";
+
+import Link from "next/link";
+import { Instrument_Serif } from "next/font/google";
+import { useId, useMemo, useState, useSyncExternalStore } from "react";
+import { Poster } from "@/components/MediaCard";
+import { useUser } from "@/components/UserProvider";
+import { hrefFor, tmdbIdOf } from "@/lib/format";
+import type { ListItem } from "@/lib/types";
+import styles from "./diario.module.css";
+
+const serif = Instrument_Serif({ subsets: ["latin"], weight: "400", display: "swap", variable: "--diary-serif" });
+const monthFormat = new Intl.DateTimeFormat("it-IT", { month: "long", timeZone: "UTC" });
+const compactDate = new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "short", timeZone: "UTC" });
+const fullDate = new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+const MOBILE = "(max-width: 560px)";
+
+type Entry = { key: string; item: ListItem; date: string; tmdbId: number | null };
+
+function validDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(value);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
-.toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-  padding: 11px clamp(13px, 3vw, 26px);
-  background: #2a1c20;
-  border-bottom: 1px solid var(--edge);
+function readDiary(items: ListItem[]) {
+  const unique = new Map<string, Entry>();
+  for (const item of items) {
+    if (!item.completed) continue;
+    const tmdbId = tmdbIdOf(item);
+    const key = `${item.type}-${tmdbId ?? item.id}`;
+    const date = [item.completedDate, item.watched_at?.slice(0, 10)].find((value) => value && validDate(value)) ?? "";
+    const previous = unique.get(key);
+    if (!previous || date > previous.date) unique.set(key, { key, item, date, tmdbId });
+  }
+  return [...unique.values()].sort((a, b) => b.date.localeCompare(a.date) || a.item.title.localeCompare(b.item.title, "it"));
 }
 
-.back { color: var(--amber); font-weight: 600; font-size: 14px; }
-.picker { display: flex; align-items: center; gap: 8px; color: var(--quiet); font-size: 13px; }
-.picker select {
-  min-height: 38px;
-  padding: 0 10px;
-  border-radius: 8px;
-  border: 1px solid var(--edge);
-  background: #1b1218;
-  color: var(--ink);
-  font: inherit;
+function subscribeToWidth(callback: () => void) {
+  const media = window.matchMedia(MOBILE);
+  media.addEventListener("change", callback);
+  return () => media.removeEventListener("change", callback);
 }
 
-.cover {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: flex-end;
-  gap: 14px 28px;
-  min-height: 200px;
-  padding: clamp(20px, 5vw, 44px) clamp(16px, 5vw, 56px);
-  background:
-    repeating-linear-gradient(130deg, #ffe4bb08 0 1px, transparent 1px 5px),
-    radial-gradient(ellipse at 82% 7%, #ab5c41 0, #67372f 20%, #3d242b 48%, #23191e 75%);
-  border-bottom: 1px solid #815541;
+const getColumns = () => window.matchMedia(MOBILE).matches ? 3 : 6;
+const getServerColumns = () => 6;
+
+function DiaryReel({ title, entries, columns }: { title: string; entries: Entry[]; columns: number }) {
+  const id = useId();
+  const [expanded, setExpanded] = useState(false);
+  const shown = expanded ? entries : entries.slice(0, columns);
+
+  return (
+    <section className={styles.reel} aria-labelledby={`${id}-heading`}>
+      <header className={styles.month}>
+        <h2 id={`${id}-heading`}>{title}</h2>
+        <div className={styles.monthActions}>
+          <span>{entries.length} {entries.length === 1 ? "titolo" : "titoli"}</span>
+          {entries.length > columns && (
+            <button type="button" className={styles.more} aria-expanded={expanded} aria-controls={id}
+              onClick={() => setExpanded((open) => !open)}>
+              {expanded ? "Mostra meno" : `Mostra tutti (${entries.length})`}
+            </button>
+          )}
+        </div>
+      </header>
+      <div className={styles.filmStack} id={id}>
+        {Array.from({ length: Math.ceil(shown.length / columns) }, (_, index) => (
+          <ul key={index} className={styles.film}>
+            {shown.slice(index * columns, (index + 1) * columns).map((entry) => (
+              <DiaryFrame key={entry.key} entry={entry} />
+            ))}
+          </ul>
+        ))}
+      </div>
+    </section>
+  );
 }
 
-.cover h1 {
-  font: 400 clamp(58px, 10vw, 112px) / .81 var(--diary-serif), Georgia, serif;
-  letter-spacing: -.065em;
+function DiaryFrame({ entry }: { entry: Entry }) {
+  const { item, tmdbId, date } = entry;
+  const kind = item.type === "movie" ? "Film" : "Serie TV";
+  const label = `${item.title}, ${kind}${date ? `, visto il ${fullDate.format(new Date(date))}` : ""}`;
+  const content = (
+    <>
+      <span className={styles.poster}><Poster src={item.poster} title={item.title} sizes="142px" /></span>
+      <span className={styles.frameTitle} title={item.title}>{item.title}</span>
+      {date && <time className={styles.frameDate} dateTime={date}>{compactDate.format(new Date(date))}</time>}
+    </>
+  );
+
+  return (
+    <li className={styles.frame}>
+      {tmdbId ? <Link className={styles.frameLink} href={hrefFor(item.type, tmdbId)} aria-label={label}>{content}</Link>
+        : <div className={styles.frameLink}>{content}</div>}
+    </li>
+  );
 }
 
-.cover h1 span, .summary strong { color: var(--amber); }
+export default function DiaryPage() {
+  const { ready, user, items } = useUser();
+  const columns = useSyncExternalStore(subscribeToWidth, getColumns, getServerColumns);
+  const thisYear = String(new Date().getFullYear());
+  const [selectedYear, setSelectedYear] = useState(thisYear);
+  const entries = useMemo(() => readDiary(items), [items]);
+  const years = [...new Set([thisYear, ...entries.flatMap((entry) => entry.date ? [entry.date.slice(0, 4)] : [])])].sort((a, b) => b.localeCompare(a));
+  const year = years.includes(selectedYear) ? selectedYear : thisYear;
+  const byMonth = new Map<string, Entry[]>();
+  const undated: Entry[] = [];
+  let films = 0;
+  let series = 0;
+  for (const entry of entries) {
+    if (!entry.date) {
+      undated.push(entry);
+      continue;
+    }
+    if (!entry.date.startsWith(year + "-")) continue;
+    if (entry.item.type === "movie") films++;
+    else series++;
+    const month = entry.date.slice(0, 7);
+    const bucket = byMonth.get(month) ?? [];
+    bucket.push(entry);
+    byMonth.set(month, bucket);
+  }
 
-.summary {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 7px 12px 5px 0;
-  border-top: 1px solid #e8ab845c;
-}
+  if (!ready) return <div className="container page"><p className="muted" role="status">Caricamento…</p></div>;
+  if (!user) {
+    return (
+      <div className="container page">
+        <div className="empty">
+          <strong>Accedi per aprire il tuo diario</strong>
+          <Link href="/accedi" className="btn btn-primary btn-sm">Accedi</Link>
+        </div>
+      </div>
+    );
+  }
 
-.summary strong {
-  font: 400 clamp(46px, 8vw, 77px) / 1 var(--diary-serif), Georgia, serif;
-  letter-spacing: -.06em;
-  font-variant-numeric: tabular-nums;
-}
-
-.summary b { font-size: 15px; }
-.summary div div { color: #ffe0cc; font-size: 13px; margin-top: 3px; }
-
-.reels { padding: 6px clamp(12px, 4vw, 42px) 15px; }
-.reel { padding: 17px 0; border-bottom: 1px solid #5d403eb3; }
-.reel:last-child { border-bottom: 0; }
-
-.month, .monthActions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
-.month { justify-content: space-between; margin-bottom: 8px; }
-.month h2 { font: 400 clamp(29px, 5vw, 41px) / 1 var(--diary-serif), Georgia, serif; }
-.monthActions { color: var(--quiet); font-size: 13px; }
-.more {
-  min-height: 36px;
-  border: 1px solid var(--edge);
-  border-radius: 8px;
-  padding: 0 12px;
-  background: #382528;
-  color: var(--ink);
-  font-size: 13px;
-}
-.more:hover { border-color: var(--amber); }
-
-.filmStack { display: grid; gap: 6px; }
-
-.film {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 11px;
-  list-style: none;
-  padding: 17px 12px;
-  margin: 0;
-  border: 1px solid #654641;
-  border-radius: 7px;
-  background: #150e13;
-  box-shadow: inset 0 1px 8px #0008;
-}
-
-.film::before, .film::after {
-  content: "";
-  position: absolute;
-  inset-inline: 8px;
-  height: 5px;
-  pointer-events: none;
-  opacity: .73;
-  background: radial-gradient(ellipse at center, #ac8268 0 46%, transparent 53%) left center / 15px 5px repeat-x;
-}
-
-.film::before { top: 4px; }
-.film::after { bottom: 4px; }
-.frame { max-width: 142px; min-width: 0; }
-.frameLink { display: grid; align-content: start; gap: 3px; min-width: 0; }
-
-.poster {
-  display: block;
-  position: relative;
-  aspect-ratio: 2 / 3;
-  overflow: hidden;
-  border: 1px solid #efe0c548;
-  border-radius: 3px;
-  background: #302129;
-}
-
-a.frameLink:hover .poster, a.frameLink:focus-visible .poster { border-color: var(--amber); }
-.frameTitle { color: var(--ink); font-size: 13px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.frameDate { font-size: 12px; color: var(--quiet); }
-.empty { padding: 17px 0; color: var(--quiet); margin: 0; }
-
-@media (max-width: 560px) {
-  .film { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; padding-inline: 8px; }
-  .cover { min-height: 0; align-items: flex-start; }
-}
-
-@media (pointer: coarse) {
-  .more, .picker select { min-height: 44px; }
+  return (
+    <div className="container page">
+      <div className={`${styles.diary} ${serif.variable}`}>
+        <div className={styles.toolbar}>
+          <Link href="/lista?tab=completati" className={styles.back}>← Completati</Link>
+          <label className={styles.picker}>Anno
+            <select value={year} onChange={(event) => setSelectedYear(event.target.value)}>
+              {years.map((value) => <option key={value} value={value}>{value}</option>)}
+            </select>
+          </label>
+        </div>
+        <header className={styles.cover}>
+          <h1>Diario<br />di visione<span>.</span></h1>
+          <div className={styles.summary} aria-live="polite">
+            <strong>{films + series}</strong>
+            <div><b>Titoli completati</b><div>{films} film · {series} serie TV</div></div>
+          </div>
+        </header>
+        <div className={styles.reels}>
+          {!byMonth.size && <p className={styles.empty}>Nessun titolo completato con data di visione nel {year}.</p>}
+          {[...byMonth].map(([month, group]) => {
+            const name = monthFormat.format(new Date(month + "-01"));
+            return <DiaryReel key={month} title={name[0].toUpperCase() + name.slice(1)} entries={group} columns={columns} />;
+          })}
+          {undated.length > 0 && <DiaryReel key="undated" title="Senza data" entries={undated} columns={columns} />}
+        </div>
+      </div>
+    </div>
+  );
 }
