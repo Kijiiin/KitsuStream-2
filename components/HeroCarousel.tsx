@@ -5,21 +5,32 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatRating, hrefFor, toListItem, yearOf } from "@/lib/format";
 import { genreName } from "@/lib/genres";
-import type { CardItem } from "@/lib/types";
+import type { CardItem, MediaType } from "@/lib/types";
 import { useCarouselDrag } from "./Carousel";
 import { ChevronLeft, ChevronRight } from "./Icons";
 import { SaveHeart } from "./SaveHeart";
 
 const INTERVAL = 6000;
 
-export function HeroCarousel({ slides }: { slides: CardItem[] }) {
-  const [index, setIndex] = useState(0);
+export function HeroCarousel({ trending }: { trending: Record<MediaType, CardItem[]> }) {
+  const [preferredKind, setPreferredKind] = useState<MediaType>("movie");
+  const [position, setPosition] = useState(0);
   const [paused, setPaused] = useState(false);
   const [dragOffset, setDragOffset] = useState<number | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const kind = trending[preferredKind].length ? preferredKind : preferredKind === "movie" ? "tv" : "movie";
+  const slides = trending[kind];
   const n = slides.length;
+  const index = Math.min(position, Math.max(0, n - 1));
 
-  const go = useCallback((i: number) => setIndex(((i % n) + n) % n), [n]);
+  function pickKind(next: MediaType) {
+    if (kind === next || !trending[next].length) return;
+    setPreferredKind(next);
+    setPosition(0);
+    setDragOffset(null);
+  }
+
+  const go = useCallback((i: number) => setPosition(((i % n) + n) % n), [n]);
 
   const drag = useCarouselDrag({
     enabled: n > 1,
@@ -40,11 +51,11 @@ export function HeroCarousel({ slides }: { slides: CardItem[] }) {
   // Avanza da solo ogni 6 secondi; ripartenza del timer a ogni cambio.
   useEffect(() => {
     if (paused || dragOffset !== null || n < 2) return;
-    timer.current = setInterval(() => setIndex((i) => (i + 1) % n), INTERVAL);
+    timer.current = setInterval(() => setPosition((i) => (Math.min(i, n - 1) + 1) % n), INTERVAL);
     return () => {
       if (timer.current) clearInterval(timer.current);
     };
-  }, [paused, dragOffset, n, index]);
+  }, [paused, dragOffset, n, index, kind]);
 
   if (!n) return null;
 
@@ -56,9 +67,24 @@ export function HeroCarousel({ slides }: { slides: CardItem[] }) {
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
-      onBlur={() => setPaused(false)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setPaused(false);
+      }}
     >
+      <div className="section-head" style={{ padding: "12px 16px 0", gap: 10 }}>
+        <div className="seg" role="group" aria-label="Tipo di tendenze">
+          <button type="button" aria-pressed={kind === "movie"} disabled={!trending.movie.length} onClick={() => pickKind("movie")}>Film</button>
+          <button type="button" aria-pressed={kind === "tv"} disabled={!trending.tv.length} onClick={() => pickKind("tv")}>Serie TV</button>
+        </div>
+        {n > 1 && (
+          <div className="row" style={{ marginLeft: "auto", gap: 6 }}>
+            <button type="button" className="icon-btn" style={{ background: "var(--surface-2)" }} aria-label="In evidenza precedente" onClick={() => go(index - 1)}><ChevronLeft /></button>
+            <button type="button" className="icon-btn" style={{ background: "var(--surface-2)" }} aria-label="In evidenza successivo" onClick={() => go(index + 1)}><ChevronRight /></button>
+          </div>
+        )}
+      </div>
       <div
+        key={kind}
         className="hero-track"
         style={{
           transform: `translateX(calc(${-index * 100}% + ${dragOffset ?? 0}px))`,
@@ -84,7 +110,7 @@ export function HeroCarousel({ slides }: { slides: CardItem[] }) {
                 </div>
               )}
               <div className="hero-text">
-                <span className="badge">{s.type === "movie" ? "Film di tendenza" : "Serie di tendenza"}</span>
+                <span className="badge">{kind === "movie" ? "Film di tendenza" : "Serie TV di tendenza"}</span>
                 <Link href={hrefFor(s.type, s.id)} className="hero-title" tabIndex={tab}>{s.title}</Link>
                 <div className="meta">
                   {yearOf(s.date) && <span>{s.type === "movie" ? "Film" : "Serie"} · {yearOf(s.date)}</span>}
@@ -109,18 +135,12 @@ export function HeroCarousel({ slides }: { slides: CardItem[] }) {
       <div className="hero-controls">
         <div className="dots">
           {slides.map((s, i) => (
-            <button key={i} className="dot" aria-label={`Vai a ${s.title}`} aria-current={i === index} onClick={() => go(i)}>
+            <button type="button" key={i} className="dot" aria-label={`Vai a ${s.title}`} aria-current={i === index} onClick={() => go(i)}>
               {i === index && <span key={index} className="dot-bar" />}
             </button>
           ))}
         </div>
       </div>
-      {n > 1 && (
-        <div className="row" style={{ position: "absolute", top: 12, right: 12, gap: 6 }}>
-          <button type="button" className="icon-btn" style={{ background: "var(--surface-2)" }} aria-label="In evidenza precedente" onClick={() => go(index - 1)}><ChevronLeft /></button>
-          <button type="button" className="icon-btn" style={{ background: "var(--surface-2)" }} aria-label="In evidenza successivo" onClick={() => go(index + 1)}><ChevronRight /></button>
-        </div>
-      )}
     </section>
   );
 }
