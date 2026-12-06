@@ -4,8 +4,8 @@ import { useState } from "react";
 import { PlayIcon } from "./Icons";
 
 type Props =
-  | { kind: "movie"; tmdbId: number; compact?: boolean }
-  | { kind: "tv"; tmdbId: number; season: number; episode: number; compact?: boolean };
+  | { kind: "movie"; tmdbId: number; compact?: boolean; label?: string }
+  | { kind: "tv"; tmdbId: number; season: number; episode: number; compact?: boolean; label?: string };
 
 export function WatchButton(props: Props) {
   const [loading, setLoading] = useState(false);
@@ -31,7 +31,7 @@ export function WatchButton(props: Props) {
 
   return (
     <button className={`btn btn-primary${props.compact ? " btn-sm" : ""}`} onClick={openWatchUrl} disabled={loading}>
-      <PlayIcon size={props.compact ? 16 : 18} /> {loading ? "Apertura…" : "Guarda"}
+      <PlayIcon size={props.compact ? 16 : 18} /> {loading ? "Apertura…" : (props.label ?? "Guarda")}
     </button>
   );
 }
