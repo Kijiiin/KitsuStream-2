@@ -1,13 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { CheckIcon } from "@/components/Icons";
 import { Poster } from "@/components/MediaCard";
 import { useUser, type Located } from "@/components/UserProvider";
 import { deleteBackup, downloadJson, loadBackups, type Backup } from "@/lib/backup";
-import { formatDate, formatRating, hrefFor, tmdbIdOf } from "@/lib/format";
+import { formatDate, formatRating, formatRuntime, hrefFor, img, tmdbIdOf, yearOf } from "@/lib/format";
 import { GENRES } from "@/lib/genres";
 import type { MovieDetail } from "@/lib/tmdb";
 import { convertTvTime, parseTvTime } from "@/lib/tvtime";
@@ -241,6 +240,7 @@ export default function ListaPage() {
 }
 
 type FolderMode = "all" | "include" | "exclude";
+type MoviePick = { id: number; item: Located; movie?: MovieDetail; loading?: boolean };
 
 function RandomMovieDialog({
   items, folderNames, onClose,
@@ -249,10 +249,11 @@ function RandomMovieDialog({
   folderNames: string[];
   onClose: () => void;
 }) {
-  const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
+  const resultLink = useRef<HTMLAnchorElement>(null);
   const request = useRef<AbortController | null>(null);
-  const genresByMovie = useRef(new Map<number, number[]>());
+  const moviesById = useRef(new Map<number, MovieDetail>());
+  const [picked, setPicked] = useState<MoviePick | null>(null);
   const [genre, setGenre] = useState("");
   const [folderMode, setFolderMode] = useState<FolderMode>("all");
   const [folders, setFolders] = useState<Set<string | null>>(() => new Set());
@@ -264,75 +265,98 @@ function RandomMovieDialog({
     return () => request.current?.abort();
   }, []);
 
-  const movieIds = new Set<number>();
+  const pickedId = picked?.id;
+  useEffect(() => {
+    if (pickedId !== undefined) resultLink.current?.focus();
+  }, [pickedId]);
+
+  const candidatesById = new Map<number, Located>();
   for (const item of items) {
     if (item.type !== "movie" || item.completed) continue;
     if (folderMode === "include" && !folders.has(item.folder)) continue;
     if (folderMode === "exclude" && folders.has(item.folder)) continue;
     const id = tmdbIdOf(item);
-    if (id !== null && Number.isSafeInteger(id) && id > 0) movieIds.add(id);
+    if (id !== null && Number.isSafeInteger(id) && id > 0) candidatesById.set(id, item);
   }
 
-  function openMovie(id: number) {
-    dialog.current?.close();
-    router.push(hrefFor("movie", id));
+  function resetResult() {
+    request.current?.abort();
+    setPicked(null);
+    setMessage("");
+  }
+
+  async function getMovie(id: number, signal: AbortSignal): Promise<MovieDetail> {
+    const cached = moviesById.current.get(id);
+    if (cached) return cached;
+    const response = await fetch(`/api/tmdb/movie/${id}`, {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]),
+    });
+    if (!response.ok) throw new Error("Dettagli non disponibili");
+    const movie: MovieDetail = await response.json();
+    moviesById.current.set(id, movie);
+    return movie;
   }
 
   async function pickMovie() {
-    if (request.current || !movieIds.size) return;
+    if (busy || !candidatesById.size) return;
 
-    const candidates = [...movieIds];
-    if (!genre) {
-      openMovie(candidates[Math.floor(Math.random() * candidates.length)]);
-      return;
-    }
-
-    // Mescola prima di verificare i generi, così ogni film compatibile ha la stessa probabilità.
+    const candidates = [...candidatesById];
     for (let index = candidates.length - 1; index > 0; index--) {
       const other = Math.floor(Math.random() * (index + 1));
       [candidates[index], candidates[other]] = [candidates[other], candidates[index]];
     }
+    const previousIndex = candidates.findIndex(([id]) => id === pickedId);
+    if (previousIndex >= 0) candidates.push(...candidates.splice(previousIndex, 1));
 
+    request.current?.abort();
     const controller = new AbortController();
+    const { signal } = controller;
     request.current = controller;
-    setBusy(true);
     setMessage("");
 
+    if (!genre) {
+      const [id, item] = candidates[0];
+      const cached = moviesById.current.get(id);
+      setPicked({ id, item, movie: cached, loading: !cached });
+      if (cached) return;
+
+      try {
+        const movie = await getMovie(id, signal);
+        if (!signal.aborted) setPicked({ id, item, movie });
+      } catch {
+        if (!signal.aborted) setPicked({ id, item });
+      }
+      return;
+    }
+
+    setBusy(true);
     let incomplete = false;
     const batchSize = 6;
     const genreId = Number(genre);
     try {
       for (let offset = 0; offset < candidates.length; offset += batchSize) {
         const batch = candidates.slice(offset, offset + batchSize);
-        const results = await Promise.allSettled(batch.map(async (id) => {
-          let genres = genresByMovie.current.get(id);
-          if (!genres) {
-            const response = await fetch(`/api/tmdb/movie/${id}`, {
-              signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]),
-            });
-            if (!response.ok) throw new Error("Generi non disponibili");
-            const movie: Pick<MovieDetail, "genres"> = await response.json();
-            genres = movie.genres.map((entry) => entry.id);
-            genresByMovie.current.set(id, genres);
-          }
-          return genres.includes(genreId);
-        }));
-        if (controller.signal.aborted) return;
+        const results = await Promise.allSettled(batch.map(([id]) => getMovie(id, signal)));
+        if (signal.aborted) return;
 
-        const match = results.findIndex((result) => result.status === "fulfilled" && result.value);
-        if (match >= 0) {
-          openMovie(batch[match]);
-          return;
+        for (const [index, result] of results.entries()) {
+          if (result.status === "rejected") {
+            incomplete = true;
+            continue;
+          }
+          if (result.value.genres.some((entry) => entry.id === genreId)) {
+            const [id, item] = batch[index];
+            setPicked({ id, item, movie: result.value });
+            return;
+          }
         }
-        incomplete ||= results.some((result) => result.status === "rejected");
       }
 
       setMessage(incomplete
         ? "Non è stato possibile verificare tutti i film. Riprova tra poco."
         : "Nessun film da guardare corrisponde al genere scelto.");
     } finally {
-      if (!controller.signal.aborted) setBusy(false);
-      request.current = null;
+      if (!signal.aborted) setBusy(false);
     }
   }
 
@@ -344,10 +368,10 @@ function RandomMovieDialog({
       onCancel={() => request.current?.abort()}
       style={{
         padding: 0, border: 0, borderRadius: 24, background: "transparent", color: "var(--text)",
-        width: "min(560px, calc(100% - 32px))", maxHeight: "calc(100% - 32px)",
+        width: "min(680px, calc(100% - 32px))", maxHeight: "calc(100% - 32px)",
       }}
     >
-      <form className="dialog" onSubmit={(event) => {
+      <form className="dialog" style={{ width: "100%" }} onSubmit={(event) => {
         event.preventDefault();
         void pickMovie();
       }}>
@@ -363,7 +387,7 @@ function RandomMovieDialog({
           Genere
           <select className="input" value={genre} disabled={busy} onChange={(event) => {
             setGenre(event.target.value);
-            setMessage("");
+            resetResult();
           }}>
             <option value="">Qualsiasi genere</option>
             {GENRES.movie.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
@@ -374,7 +398,7 @@ function RandomMovieDialog({
           Cartelle
           <select className="input" value={folderMode} disabled={busy} onChange={(event) => {
             setFolderMode(event.target.value as FolderMode);
-            setMessage("");
+            resetResult();
           }}>
             <option value="all">Tutta la lista</option>
             <option value="include">Solo quelle selezionate</option>
@@ -396,7 +420,7 @@ function RandomMovieDialog({
                       else next.delete(name);
                       return next;
                     });
-                    setMessage("");
+                    resetResult();
                   }} />
                   {name ?? "Senza cartella"}
                 </label>
@@ -405,7 +429,7 @@ function RandomMovieDialog({
           </fieldset>
         )}
 
-        {!movieIds.size && (
+        {!candidatesById.size && (
           <p className="muted" role="status">
             {folderMode === "include" && !folders.size
               ? "Seleziona almeno una cartella o la voce Senza cartella."
@@ -413,11 +437,59 @@ function RandomMovieDialog({
           </p>
         )}
         {message && <p className="muted" role="status">{message}</p>}
-        <button type="submit" className="btn btn-primary" disabled={busy || !movieIds.size}>
-          {busy ? "Cerco un film…" : "Pesca un film"}
+        {picked && <RandomMovieResult picked={picked} linkRef={resultLink} />}
+        <button type="submit" className={`btn ${picked ? "btn-outline" : "btn-primary"}`} disabled={busy || !candidatesById.size}>
+          {busy ? "Cerco un film…" : picked ? "Pesca di nuovo" : "Pesca un film"}
         </button>
       </form>
     </dialog>
+  );
+}
+
+
+function RandomMovieResult({
+  picked, linkRef,
+}: {
+  picked: MoviePick;
+  linkRef: RefObject<HTMLAnchorElement | null>;
+}) {
+  const { id, item, movie } = picked;
+  const title = movie?.title || item.title;
+  const poster = img(movie?.poster_path, "w342") || item.poster;
+  const rating = movie?.vote_average || item.rating;
+  const facts = [
+    yearOf(movie?.release_date || item.release_date) || (item.year && item.year !== "N/D" ? item.year : ""),
+    formatRuntime(movie?.runtime),
+    rating ? `★ ${formatRating(rating)}` : "",
+  ].filter(Boolean);
+
+  return (
+    <Link
+      ref={linkRef}
+      href={hrefFor("movie", id)}
+      aria-label={`Apri la scheda di ${title}`}
+      style={{
+        display: "flex", flexWrap: "wrap", alignItems: "flex-start", gap: 18,
+        border: "1px solid var(--line)", borderRadius: 18, background: "var(--bg)", padding: 16,
+      }}
+    >
+      <div className="poster" style={{ width: "clamp(96px, 30vw, 148px)", flexShrink: 0 }}>
+        <Poster src={poster} title={title} sizes="148px" />
+      </div>
+      <div style={{ flex: "1 1 200px", minWidth: 0, display: "grid", gap: 8 }}>
+        <h3 style={{ margin: 0, fontSize: 24 }}>{title}</h3>
+        {facts.length > 0 && <p className="muted" style={{ margin: 0 }}>{facts.join(" · ")}</p>}
+        {!!movie?.genres?.length && (
+          <div className="row" style={{ gap: 6 }}>
+            {movie.genres.map((entry) => <span key={entry.id} className="tag">{entry.name}</span>)}
+          </div>
+        )}
+        {item.folder && <p className="muted" style={{ margin: 0, fontSize: 13 }}>Nella cartella {item.folder}</p>}
+        {picked.loading && <p className="muted" style={{ margin: 0 }} role="status">Carico la trama…</p>}
+        {movie?.overview && <p style={{ margin: 0, lineHeight: 1.5 }}>{movie.overview}</p>}
+        <span className="btn btn-primary btn-sm" style={{ justifySelf: "start" }}>Apri scheda →</span>
+      </div>
+    </Link>
   );
 }
 
