@@ -15,6 +15,7 @@ import type { ListItem, MediaType } from "@/lib/types";
 type Sort = "added" | "title" | "date" | "rating";
 type Key = { id: number | string; type: MediaType };
 const keyOf = (i: Key) => `${i.type}_${i.id}`;
+const completedDateOf = (item: ListItem) => item.completedDate || item.watched_at?.slice(0, 10) || "";
 const COLORS = ["#F2A65A", "#8AA8FF", "#E57BA8", "#9FE3C1", "#FFC2A1", "#B9A8FF", "#F2D27A"];
 
 export default function ListaPage() {
@@ -43,7 +44,7 @@ export default function ListaPage() {
     const dateOf = (i: ListItem) => String(i.release_date || i.first_air_date || i.year || "");
     const list = inTab.filter((i) => (folder === undefined || i.folder === folder) && (kind === "all" || i.type === kind));
     const sorters: Record<Sort, (a: Located, b: Located) => number> = {
-      added: tab === "done" ? (a, b) => String(b.completedDate ?? "").localeCompare(String(a.completedDate ?? "")) : (a, b) => num(b.addedAt) - num(a.addedAt),
+      added: tab === "done" ? (a, b) => completedDateOf(b).localeCompare(completedDateOf(a)) : (a, b) => num(b.addedAt) - num(a.addedAt),
       title: (a, b) => a.title.localeCompare(b.title, "it"),
       date: (a, b) => dateOf(b).localeCompare(dateOf(a)),
       rating: (a, b) => num(b.rating) - num(a.rating),
@@ -217,7 +218,11 @@ export default function ListaPage() {
                           <span className="swatch" style={{ background: color(i.folder), width: 8, height: 8 }} />
                           {i.year ?? "—"} · {i.type === "tv" ? "Serie TV" : "Film"}
                         </span>
-                        {i.completed && i.completedDate && <span className="card-sub">Visto il {formatDate(String(i.completedDate))}</span>}
+                        {tab === "done" && completedDateOf(i) && (
+                          <span className="card-sub">
+                            Visto il {formatDate(completedDateOf(i), { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}
+                          </span>
+                        )}
                       </div>
                       <button
                         className="check"
@@ -228,6 +233,7 @@ export default function ListaPage() {
                         <CheckIcon />
                       </button>
                     </div>
+                    {tab === "done" && !selecting && <CompletedDateEditor item={i} onSave={u.setCompletedDate} />}
                   </div>
                 );
               })}
@@ -494,6 +500,55 @@ function RandomMovieResult({
         <span className="btn btn-primary btn-sm" style={{ justifySelf: "start" }}>Apri scheda →</span>
       </div>
     </Link>
+  );
+}
+
+function CompletedDateEditor({ item, onSave }: {
+  item: ListItem;
+  onSave: (item: ListItem, date: string) => Promise<void>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [date, setDate] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const original = completedDateOf(item);
+
+  if (!editing) {
+    return (
+      <button type="button" className="btn btn-outline btn-xs" style={{ alignSelf: "flex-start" }}
+        aria-label={`${original ? "Modifica" : "Aggiungi"} data di visione per ${item.title}`}
+        onClick={() => {
+          setDate(original);
+          setError("");
+          setEditing(true);
+        }}>
+        {original ? "Modifica data" : "Aggiungi data"}
+      </button>
+    );
+  }
+
+  return (
+    <form className="row" style={{ gap: 6 }} onSubmit={async (event) => {
+      event.preventDefault();
+      if (saving || !date) return;
+      setSaving(true);
+      setError("");
+      try {
+        await onSave(item, date);
+        setEditing(false);
+      } catch (reason) {
+        setError(reason instanceof Error ? reason.message : "Impossibile salvare la data.");
+      } finally {
+        setSaving(false);
+      }
+    }}>
+      <input type="date" className="input" style={{ height: 36, padding: "0 8px", fontSize: 13 }}
+        aria-label={`Data di visione di ${item.title}`} value={date} max={new Date().toLocaleDateString("sv-SE")}
+        onChange={(event) => setDate(event.target.value)} required autoFocus disabled={saving} />
+      <button type="submit" className="btn btn-primary btn-xs" disabled={saving || !date || date === original}>Salva</button>
+      <button type="button" className="btn btn-outline btn-xs" disabled={saving} onClick={() => setEditing(false)}>Annulla</button>
+      {error && <span className="muted" role="status" style={{ fontSize: 13 }}>{error}</span>}
+    </form>
   );
 }
 
