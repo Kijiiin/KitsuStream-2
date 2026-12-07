@@ -7,7 +7,7 @@ import { DetailActions } from "@/components/DetailActions";
 import { Backdrop, CastRail, DetailPoster, Providers, SimilarRail } from "@/components/DetailParts";
 import { Episodes, ProgressBox, SeriesTracker } from "@/components/SeriesTracker";
 import { realSeasons } from "@/lib/episodes";
-import { toListItem, yearOf } from "@/lib/format";
+import { img, toListItem, yearOf } from "@/lib/format";
 import { getSeason, getTv, pickTrailer, toCard } from "@/lib/tmdb";
 
 type Props = { params: Promise<{ id: string }> };
@@ -49,7 +49,7 @@ export default async function TvPage({ params }: Props) {
   const years = `${yearOf(t.first_air_date)}${t.status === "Ended" || t.status === "Canceled" ? "" : " –"}`;
 
   return (
-    <SeriesTracker tvId={t.id} title={t.name} seasons={t.seasons} airedUntil={aired}>
+    <SeriesTracker tvId={t.id} title={t.name} poster={img(t.poster_path, "w185")} seasons={t.seasons} airedUntil={aired}>
       <section className="detail-hero">
         <Backdrop path={t.backdrop_path} />
         <div className="container detail-inner">
