@@ -3,12 +3,13 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { formatRating, hrefFor, toListItem, yearOf } from "@/lib/format";
+import { hrefFor, toListItem, yearOf } from "@/lib/format";
 import { genreName } from "@/lib/genres";
 import type { CardItem, MediaType } from "@/lib/types";
 import { useCarouselDrag } from "./Carousel";
 import { ChevronLeft, ChevronRight } from "./Icons";
 import { SaveHeart } from "./SaveHeart";
+import { TmdbRating } from "./TmdbRating";
 
 const INTERVAL = 6000;
 
@@ -142,7 +143,7 @@ export function HeroCarousel({ trending }: { trending: Record<MediaType, CardIte
                 <div className="meta">
                   {yearOf(s.date) && <span>{s.type === "movie" ? "Film" : "Serie"} · {yearOf(s.date)}</span>}
                   {genres && <span>{genres}</span>}
-                  {s.rating ? <span className="meta-hot">★ {formatRating(s.rating)}</span> : null}
+                  <TmdbRating value={s.rating} className="meta-hot" />
                 </div>
                 {s.overview && <p>{s.overview}</p>}
                 <div className="row" style={{ paddingTop: 6 }}>
