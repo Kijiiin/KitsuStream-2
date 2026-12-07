@@ -7,6 +7,7 @@ import { cmp, epLabel, nextAfter, type Ep } from "@/lib/episodes";
 import { episodeKey, readEpisodePositions, removeEpisodePositions, type EpisodePosition } from "@/lib/desktop-progress";
 import { hrefFor, img, tmdbIdOf } from "@/lib/format";
 import { formatMoviePosition, removeMoviePosition, useMoviePositions } from "./MovieProgress";
+import { readWatchedEpisodes } from "@/lib/watch-completion";
 import type { TvDetail } from "@/lib/tmdb";
 import { useUser } from "./UserProvider";
 import { WatchButton } from "./WatchButton";
@@ -28,6 +29,8 @@ export function ContinueWatching() {
 
   const series = items.filter((i) => i.type === "tv" && !i.completed).map((i) => ({ id: tmdbIdOf(i), title: i.title })).filter((s): s is { id: number; title: string } => s.id != null).slice(0, 16);
   const key = series.map((s) => s.id).join(",");
+  const watchedKey = JSON.stringify(series.map((s) => data?.watchedEpisodes?.[s.id] ?? null));
+  const resultKey = key + ":" + watchedKey;
 
   useEffect(() => {
     if (!uid || !key) return;
@@ -40,14 +43,21 @@ export function ContinueWatching() {
             if (!res.ok) return null;
             const tv: TvDetail = await res.json();
             const p = await getProgress(s.id);
-            if (!p) return null;
-            const last: Ep = { season: p.lastSeason, episode: p.lastEpisode };
-            const next = nextAfter(last, tv.seasons);
+            const records = data?.watchedEpisodes?.[s.id];
+            const watched = readWatchedEpisodes(records);
+            const last: Ep | null = p ? { season: p.lastSeason, episode: p.lastEpisode } : null;
+            if (!last && watched.length === 0) return null;
+            let next = nextAfter(last, tv.seasons);
+            while (next && watched.some((entry) => cmp(entry, next!) === 0)) next = nextAfter(next, tv.seasons);
+            const lastExplicit = watched.sort((a, b) => cmp(b, a))[0];
             const aired = tv.last_episode_to_air;
             const base = { id: s.id, type: "tv" as const, title: tv.name, poster: img(tv.poster_path, "w185") };
 
             if (next && aired && cmp(next, { season: aired.season_number, episode: aired.episode_number }) <= 0) {
-              return { ...base, line: `Prossimo: ${epLabel(next)}`, tag: `Hai visto fino a ${epLabel(last)}`, order: p.timestamp ?? 0 };
+              const tag = lastExplicit && (!last || cmp(lastExplicit, last) > 0)
+                ? `Episodio visto: ${epLabel(lastExplicit)}`
+                : last ? `Hai visto fino a ${epLabel(last)}` : "Serie TV";
+              return { ...base, line: `Prossimo: ${epLabel(next)}`, tag, order: Math.max(p?.timestamp ?? 0, ...Object.values(records ?? {})) };
             }
             return null;
           } catch {
@@ -55,15 +65,15 @@ export function ContinueWatching() {
           }
         }),
       );
-      if (alive) setSeriesResult({ uid, key, rows: out.filter((r): r is Row => !!r) });
+      if (alive) setSeriesResult({ uid, key: resultKey, rows: out.filter((r): r is Row => !!r) });
     })();
     return () => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [uid, key]);
+  }, [uid, key, resultKey]);
 
-  const seriesLoaded = !key || (seriesResult?.uid === uid && seriesResult?.key === key);
+  const seriesLoaded = !key || (seriesResult?.uid === uid && seriesResult?.key === resultKey);
   const completedMovies = new Set(items.filter((item) => item.type === "movie" && item.completed).map(tmdbIdOf));
   const pendingMovieRows: Row[] = (movies ?? []).filter((movie) => !completedMovies.has(movie.id)).map((movie) => ({
     id: movie.id,

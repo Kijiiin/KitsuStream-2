@@ -4,6 +4,7 @@ import Image from "next/image";
 import { createContext, useContext, useEffect, useState } from "react";
 import { cmp, epLabel, nextAfter, prevOf, realSeasons, totalEpisodes, watchedCount, type Ep, type SeasonInfo } from "@/lib/episodes";
 import { readEpisodePositions, removeEpisodePositions, type EpisodePosition } from "@/lib/desktop-progress";
+import { forgetWatchedEpisodes, readWatchedEpisodes } from "@/lib/watch-completion";
 import { formatDate, img } from "@/lib/format";
 import type { Episode, Season } from "@/lib/tmdb";
 import { CheckIcon } from "./Icons";
@@ -16,6 +17,8 @@ interface Ctx {
   title: string;
   poster: string | null;
   positions: EpisodePosition[];
+  individuallyWatched: Ep[];
+  uncheckWatched: (e: Ep) => void;
   last: Ep | null;
   next: Ep | null;
   seasons: SeasonInfo[];
@@ -54,14 +57,26 @@ export function SeriesTracker({ tvId, title, poster, seasons, airedUntil, childr
     });
   };
 
-  const next = nextAfter(last, seasons);
-  return <TrackerCtx.Provider value={{ tvId, title, poster: poster ?? null, positions: readEpisodePositions(data?.episodePositions).filter((entry) => entry.id === tvId), last, next, seasons, airedUntil, setLast, season, setSeason }}>{children}</TrackerCtx.Provider>;
+  const individuallyWatched = readWatchedEpisodes(data?.watchedEpisodes?.[tvId]);
+  let next = nextAfter(last, seasons);
+  while (next && individuallyWatched.some((entry) => cmp(entry, next!) === 0)) next = nextAfter(next, seasons);
+
+  function uncheckWatched(episode: Ep) {
+    if (!user) return;
+    void forgetWatchedEpisodes(user.uid, tvId, episode).catch(() => alert("Non sono riuscito a togliere la spunta."));
+  }
+
+  return <TrackerCtx.Provider value={{ individuallyWatched, uncheckWatched, tvId, title, poster: poster ?? null, positions: readEpisodePositions(data?.episodePositions).filter((entry) => entry.id === tvId), last, next, seasons, airedUntil, setLast, season, setSeason }}>{children}</TrackerCtx.Provider>;
 }
 
 export function ProgressBox() {
-  const { tvId, title, poster, positions, last, next, seasons, airedUntil, setLast, setSeason } = useTracker();
+  const { tvId, title, poster, positions, individuallyWatched, last, next, seasons, airedUntil, setLast, setSeason } = useTracker();
+  const { user } = useUser();
   const total = totalEpisodes(seasons);
-  const seen = watchedCount(last, seasons);
+  const seen = watchedCount(last, seasons) + individuallyWatched.filter((episode) =>
+    (!last || cmp(episode, last) > 0) &&
+    seasons.some((season) => season.season_number === episode.season && season.episode_count >= episode.episode),
+  ).length;
   const canMark = next && (!airedUntil || cmp(next, airedUntil) <= 0);
   const saved = next && positions.find((entry) => cmp(entry, next) === 0);
   if (!total) return null;
@@ -93,14 +108,24 @@ export function ProgressBox() {
         <button className="btn btn-primary" disabled={!canMark} onClick={() => next && (setLast(next), setSeason(next.season))}>
           <CheckIcon size={18} /> Segna il prossimo come visto
         </button>
-        {last && <button className="btn btn-outline btn-sm" onClick={() => confirm("Azzerare l'avanzamento di questa serie?") && setLast(null)}>Azzera</button>}
+        {(last || individuallyWatched.length > 0) && (
+          <button className="btn btn-outline btn-sm" onClick={async () => {
+            if (!confirm("Azzerare l’avanzamento di questa serie?")) return;
+            try {
+              if (user && individuallyWatched.length > 0) await forgetWatchedEpisodes(user.uid, tvId);
+              setLast(null);
+            } catch {
+              alert("Non sono riuscito ad azzerare l’avanzamento.");
+            }
+          }}>Azzera</button>
+        )}
       </div>
     </>
   );
 }
 
 export function Episodes({ tvId, initial }: { tvId: number; initial: Season | null }) {
-  const { title, poster, positions, last, next, seasons, airedUntil, setLast, season, setSeason } = useTracker();
+  const { title, poster, positions, individuallyWatched, uncheckWatched, last, next, seasons, airedUntil, setLast, season, setSeason } = useTracker();
   const { user } = useUser();
   const [cache, setCache] = useState<Record<number, Episode[]>>(initial ? { [initial.season_number]: initial.episodes } : {});
   const [error, setError] = useState(false);
@@ -137,6 +162,10 @@ export function Episodes({ tvId, initial }: { tvId: number; initial: Season | nu
   }
 
   const toggle = (e: Ep) => {
+    if (individuallyWatched.some((entry) => cmp(entry, e) === 0)) {
+      uncheckWatched(e);
+      if (!last || cmp(e, last) > 0) return;
+    }
     const watched = !!last && cmp(e, last) <= 0;
     // Avanzamento lineare: spuntare un episodio segna visti anche i precedenti;
     // togliere la spunta riporta l'avanzamento all'episodio prima.
@@ -174,7 +203,7 @@ export function Episodes({ tvId, initial }: { tvId: number; initial: Season | nu
         {!eps && !error && <div style={{ padding: 20 }} className="muted">Caricamento episodi…</div>}
         {eps?.map((ep) => {
           const e = { season, episode: ep.episode_number };
-          const watched = !!last && cmp(e, last) <= 0;
+          const watched = (!!last && cmp(e, last) <= 0) || individuallyWatched.some((entry) => cmp(entry, e) === 0);
           const isNext = !!next && cmp(e, next) === 0;
           const aired = !airedUntil || cmp(e, airedUntil) <= 0;
           const saved = positions.find((entry) => cmp(entry, e) === 0);

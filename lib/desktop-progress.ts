@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { doc, FieldPath, runTransaction } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import type { Ep } from "@/lib/episodes";
+import { finishPlayback, type CompletionRequest, type CompletionResult } from "@/lib/watch-completion";
 
 export type PlaybackTarget =
   { tmdbId: number; title: string; poster: string | null } &
@@ -26,6 +27,9 @@ declare global {
       read: (owner: string) => Promise<PlaybackProgress[]>;
       acknowledge: (owner: string, key: string, revision: string) => Promise<void>;
       onChange: (listener: () => void) => () => void;
+      setFinishOwner?: (owner: string | null) => Promise<void>;
+      onFinishRequest?: (listener: (request: CompletionRequest) => void) => () => void;
+      replyToFinish?: (requestId: string, result: CompletionResult) => Promise<void>;
     };
   }
 }
@@ -108,10 +112,8 @@ export function useDesktopProgress(uid: string | undefined) {
             const data = snapshot.data();
             const previous = data?.[field]?.[key];
             if (!active || auth().currentUser?.uid !== owner || Number(previous?.timestamp) > timestamp) return;
-            if (target.kind === "tv" && Math.max(
-              previous?.removedAt ?? 0,
-              data?.episodePositionsClearedAt?.[target.tmdbId] ?? 0,
-            ) >= timestamp) return;
+            const seriesCutoff = target.kind === "tv" ? data?.episodePositionsClearedAt?.[target.tmdbId] ?? 0 : 0;
+            if (Math.max(previous?.removedAt ?? 0, seriesCutoff) >= timestamp) return;
             transaction.set(profile, { [field]: { [key]: {
               title: target.title, poster: target.poster, seconds, timestamp,
             } } }, { merge: true });
@@ -126,11 +128,20 @@ export function useDesktopProgress(uid: string | undefined) {
     }
 
     const unsubscribe = desktop.onChange(() => void sync());
+    const unsubscribeFinish = desktop.onFinishRequest?.((request) => {
+      if (!active || request.owner !== owner || auth().currentUser?.uid !== owner) return;
+      void finishPlayback(request).then((result) => {
+        if (active) return desktop.replyToFinish?.(request.requestId, result);
+      }).catch(() => {});
+    });
+    void desktop.setFinishOwner?.(owner).catch(() => {});
     const timer = window.setInterval(() => void sync(), 5000);
     void sync();
     return () => {
       active = false;
       unsubscribe();
+      unsubscribeFinish?.();
+      void desktop.setFinishOwner?.(null).catch(() => {});
       window.clearInterval(timer);
     };
   }, [uid]);
