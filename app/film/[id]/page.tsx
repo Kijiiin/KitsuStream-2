@@ -3,10 +3,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { TmdbNotice } from "@/components/TmdbNotice";
+import { TmdbRating } from "@/components/TmdbRating";
 import { DetailActions } from "@/components/DetailActions";
 import { MovieProgress } from "@/components/MovieProgress";
 import { Backdrop, CastRail, DetailPoster, Providers, SimilarRail } from "@/components/DetailParts";
-import { formatDate, formatRating, formatRuntime, img, toListItem, yearOf } from "@/lib/format";
+import { formatDate, formatRuntime, img, toListItem, yearOf } from "@/lib/format";
 import { getCollection, getMovie, pickTrailer, toCard } from "@/lib/tmdb";
 
 type Props = { params: Promise<{ id: string }> };
@@ -53,7 +54,7 @@ export default async function MoviePage({ params }: Props) {
               {m.release_date && <span>{formatDate(m.release_date)}</span>}
               {m.runtime ? <span>{formatRuntime(m.runtime)}</span> : null}
               {m.genres.length > 0 && <span>{m.genres.slice(0, 3).map((g) => g.name).join(" · ")}</span>}
-              {m.vote_average ? <span className="meta-hot">★ {formatRating(m.vote_average)} TMDB</span> : null}
+              <TmdbRating value={m.vote_average} className="meta-hot" showSource />
             </div>
             {m.tagline && <p className="tagline">{m.tagline}</p>}
             {m.overview && <p className="overview">{m.overview}</p>}
@@ -83,7 +84,7 @@ export default async function MoviePage({ params }: Props) {
                   <span className="thumb">{p.poster_path && <Image src={img(p.poster_path, "w185")!} alt="" fill sizes="64px" />}</span>
                   <span style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                     <span style={{ fontWeight: 600 }}>{p.title}</span>
-                    <span className="muted" style={{ fontSize: 13 }}>{yearOf(p.release_date) || "In arrivo"}{p.vote_average ? ` · ★ ${formatRating(p.vote_average)}` : ""}</span>
+                    <span className="muted" style={{ fontSize: 13 }}>{yearOf(p.release_date) || "In arrivo"}{p.vote_average ? <>{" · "}<TmdbRating value={p.vote_average} /></> : null}</span>
                   </span>
                 </Link>
               ))}
