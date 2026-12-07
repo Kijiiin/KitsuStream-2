@@ -75,50 +75,47 @@ export function EpisodeLanguages({ offers, original }: { offers: TrackOffer[]; o
   );
 }
 
-export function SeasonLanguages({ result, season, episodeNumbers, original }: {
+export type EpisodeCatalog = "italian" | "original";
+
+export function catalogOffers(offers: TrackOffer[], catalog: EpisodeCatalog, original?: string) {
+  const language = catalog === "italian" ? "it" : original;
+  return language ? offers.filter((offer) => offer.audios.includes(language)) : [];
+}
+
+export function SeasonLanguages({ result, season, catalog, onCatalogChange, counts, original }: {
   result: Result;
   season: number;
-  episodeNumbers?: number[];
+  catalog: EpisodeCatalog;
+  onCatalogChange: (catalog: EpisodeCatalog) => void;
+  counts?: Record<EpisodeCatalog, number>;
   original?: string;
 }) {
-  const catalog = result.status === "ready" ? result.seasons[season] : undefined;
-  const seasonLines = offerLines(catalog?.offers ?? [], original);
-  const counts = { italian: 0, original: 0, originalWithSubtitles: 0, subtitles: 0 };
-  for (const episode of episodeNumbers ?? []) {
-    const tracks = (catalog?.episodes[episode] ?? []).map((offer) => tracksOf(offer, original));
-    if (tracks.some((track) => track.italianAudio)) counts.italian += 1;
-    if (tracks.some((track) => track.originalAudio)) counts.original += 1;
-    if (tracks.some((track) => track.originalAudio && track.italianSubtitles)) counts.originalWithSubtitles += 1;
-    if (tracks.some((track) => track.italianSubtitles)) counts.subtitles += 1;
-  }
-  const highlights = [
-    { label: trackLabels.italianAudio, count: original === "it" ? 0 : counts.italian },
-    { label: original ? `${trackLabels.originalAudio} (${languageNames.of(original)})` : trackLabels.originalAudio, count: counts.original },
-    { label: "Audio originale con sottotitoli italiani", count: counts.originalWithSubtitles },
-    { label: trackLabels.italianSubtitles, count: counts.subtitles },
-  ].filter(({ count }) => count > 0);
-
-  function statusText() {
-    if (result.status === "loading") return "Caricamento disponibilità…";
-    if (result.status === "not-configured") return "Informazioni sulle lingue non disponibili.";
-    if (result.status === "unavailable") return "Catalogo temporaneamente non disponibile.";
-    if (!episodeNumbers && catalog) return "In attesa dell’elenco degli episodi.";
-    return "Tracce delle singole puntate da verificare.";
-  }
+  const seasonOffers = result.status === "ready" ? result.seasons[season]?.offers ?? [] : [];
+  const seasonLines = offerLines(catalogOffers(seasonOffers, catalog, original), original);
+  const hasCatalog = !!counts && counts.italian + counts.original > 0;
+  let message: string;
+  if (result.status === "loading") message = "Verifica delle lingue in corso…";
+  else if (result.status === "unavailable") message = "Catalogo temporaneamente non disponibile. Qui sotto trovi tutti gli episodi della stagione.";
+  else if (result.status === "not-configured") message = "Catalogo lingue non disponibile. Qui sotto trovi tutti gli episodi della stagione.";
+  else if (!counts) message = "In attesa dell’elenco degli episodi.";
+  else if (!hasCatalog) message = "Lingue da verificare. Qui sotto trovi tutti gli episodi della stagione.";
+  else if (catalog === "original" && !original) message = "Lingua originale da verificare.";
+  else if (!counts[catalog]) message = "Nessun episodio confermato per questa lingua nella stagione.";
+  else message = counts[catalog] === 1 ? "1 episodio confermato" : `${counts[catalog]} episodi confermati`;
 
   return (
     <div className="progress-box" style={{ display: "grid", gap: 8 }}>
-      <h3 style={{ margin: 0, fontSize: 16 }}>Audio e sottotitoli · Stagione {season}</h3>
-      <div role="status">
-        {highlights.length ? (
-          <ul style={{ margin: 0, paddingInlineStart: 18, fontSize: 14 }}>
-            {highlights.map(({ label, count }) => (
-              <li key={label}>{label} · {count} su {episodeNumbers?.length} episodi</li>
-            ))}
-          </ul>
-        ) : <span className="muted" style={{ fontSize: 14 }}>{statusText()}</span>}
+      <h3 style={{ margin: 0, fontSize: 16 }}>Catalogo episodi · Stagione {season}</h3>
+      <div className="seg" role="group" aria-label="Lingua del catalogo" style={{ flexWrap: "wrap" }}>
+        <button type="button" aria-pressed={catalog === "italian"} disabled={!hasCatalog} onClick={() => onCatalogChange("italian")}>
+          Italiano{hasCatalog ? ` (${counts.italian})` : ""}
+        </button>
+        <button type="button" aria-pressed={catalog === "original"} disabled={!hasCatalog} onClick={() => onCatalogChange("original")}>
+          Lingua originale{hasCatalog ? ` (${counts.original})` : ""}
+        </button>
       </div>
-      {seasonLines.length > 0 && (
+      <div className="muted" role="status" style={{ fontSize: 14 }}>{message}</div>
+      {hasCatalog && seasonLines.length > 0 && (
         <details style={{ fontSize: 13 }}>
           <summary style={{ cursor: "pointer" }}>Servizi per la stagione in Italia</summary>
           <ul className="muted" style={{ margin: "4px 0", paddingInlineStart: 18 }}>
