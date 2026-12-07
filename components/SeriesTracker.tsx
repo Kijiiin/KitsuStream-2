@@ -7,6 +7,7 @@ import { readEpisodePositions, removeEpisodePositions, type EpisodePosition } fr
 import { forgetWatchedEpisodes, readWatchedEpisodes } from "@/lib/watch-completion";
 import { formatDate, img } from "@/lib/format";
 import type { Episode, Season } from "@/lib/tmdb";
+import { EpisodeLanguages, SeasonLanguages, useSeriesLanguages } from "./SeriesLanguages";
 import { CheckIcon } from "./Icons";
 import { formatMoviePosition } from "./MovieProgress";
 import { useUser } from "./UserProvider";
@@ -124,7 +125,8 @@ export function ProgressBox() {
   );
 }
 
-export function Episodes({ tvId, initial }: { tvId: number; initial: Season | null }) {
+export function Episodes({ tvId, initial, originalLanguage }: { tvId: number; initial: Season | null; originalLanguage?: string }) {
+  const languageResult = useSeriesLanguages(tvId);
   const { title, poster, positions, individuallyWatched, uncheckWatched, last, next, seasons, airedUntil, setLast, season, setSeason } = useTracker();
   const { user } = useUser();
   const [cache, setCache] = useState<Record<number, Episode[]>>(initial ? { [initial.season_number]: initial.episodes } : {});
@@ -198,6 +200,7 @@ export function Episodes({ tvId, initial }: { tvId: number; initial: Season | nu
         </div>
       </div>
       <p className={removalStatus ? "muted" : "sr-only"} role="status">{removalStatus}</p>
+      <SeasonLanguages result={languageResult} season={season} episodeNumbers={eps?.map((ep) => ep.episode_number)} original={originalLanguage} />
       <div className="list-box">
         {error && <div style={{ padding: 20 }} className="muted">Impossibile caricare gli episodi. Riprova.</div>}
         {!eps && !error && <div style={{ padding: 20 }} className="muted">Caricamento episodi…</div>}
@@ -224,6 +227,9 @@ export function Episodes({ tvId, initial }: { tvId: number; initial: Season | nu
                       Rimuovi punto
                     </button>
                   </span>
+                )}
+                {languageResult.status === "ready" && (
+                  <EpisodeLanguages offers={languageResult.seasons[season]?.episodes[ep.episode_number] ?? []} original={originalLanguage} />
                 )}
                 {ep.overview && <p>{ep.overview}</p>}
               </span>

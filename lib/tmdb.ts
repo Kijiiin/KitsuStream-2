@@ -127,6 +127,7 @@ export interface MovieDetail extends Common {
 export interface TvDetail extends Common {
   name: string;
   original_name: string;
+  original_language?: string;
   first_air_date: string;
   status: string;
   in_production: boolean;
