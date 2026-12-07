@@ -200,7 +200,7 @@ function MovieProgressForm({ uid, id, title, poster, children }: MovieProgressPr
   return (
     <div style={{ display: "grid", gap: 8 }}>
       <div className="row" style={{ gap: 12 }}>
-        <WatchButton kind="movie" tmdbId={id} startAt={saved?.seconds} disabled={records === null || busy} />
+        <WatchButton kind="movie" tmdbId={id} tracking={{ title, poster }} startAt={saved?.seconds} disabled={records === null || busy} />
         {children}
       </div>
       <div className="row">
