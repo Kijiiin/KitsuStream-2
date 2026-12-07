@@ -11,6 +11,7 @@ import {
 import { deleteDoc, doc, getDoc, onSnapshot, runTransaction, setDoc } from "firebase/firestore";
 import { auth, db, firebaseConfigured } from "@/lib/firebase";
 import { saveBackup, type BackupAction } from "@/lib/backup";
+import { useDesktopProgress } from "@/lib/desktop-progress";
 import { formatDate, sameItem } from "@/lib/format";
 import type { ListItem, MediaType, TvProgress, UserDoc } from "@/lib/types";
 
@@ -89,6 +90,8 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       unsubAuth();
     };
   }, []);
+
+  useDesktopProgress(user?.uid);
 
   const username = data?.username || user?.email?.split("@")[0] || "";
 
