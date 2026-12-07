@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { RecentDetails } from "@/components/RecentDetails";
 import { MediaCard } from "@/components/MediaCard";
+import { TmdbRating } from "@/components/TmdbRating";
 import { TmdbNotice } from "@/components/TmdbNotice";
-import { formatRating, yearOf } from "@/lib/format";
+import { yearOf } from "@/lib/format";
 import { searchMulti } from "@/lib/tmdb";
 
 export const metadata: Metadata = { title: "Cerca" };
@@ -42,7 +43,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
       {res && (
         <div className="grid">
           {res.items.map((i) => (
-            <MediaCard key={`${i.type}-${i.id}`} item={i} sub={`${i.type === "movie" ? "Film" : "Serie"} · ${yearOf(i.date) || "—"}${i.rating ? ` · ★ ${formatRating(i.rating)}` : ""}`} />
+            <MediaCard key={`${i.type}-${i.id}`} item={i} sub={<>{i.type === "movie" ? "Film" : "Serie"} · {yearOf(i.date) || "—"}{i.rating ? <>{" · "}<TmdbRating value={i.rating} /></> : null}</>} />
           ))}
         </div>
       )}
