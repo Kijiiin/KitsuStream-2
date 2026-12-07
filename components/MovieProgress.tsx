@@ -200,22 +200,34 @@ function MovieProgressForm({ uid, id, title, poster, children }: MovieProgressPr
   return (
     <div style={{ display: "grid", gap: 8 }}>
       <div className="row" style={{ gap: 12 }}>
-        <WatchButton kind="movie" tmdbId={id} tracking={{ title, poster }} startAt={saved?.seconds} disabled={records === null || busy} />
+        <WatchButton
+          kind="movie"
+          tmdbId={id}
+          tracking={{ title, poster }}
+          startAt={saved?.seconds}
+          label={saved ? `Riprendi da ${formatMoviePosition(saved.seconds)}` : undefined}
+          disabled={records === null || busy}
+        />
         {children}
       </div>
-      <div className="row">
-        {saved && <span className="tag">Riprendi da {formatMoviePosition(saved.seconds)}</span>}
-        {!editing && (
-          <button type="button" className="btn btn-outline btn-sm" onClick={() => {
-            setInput(saved ? formatMoviePosition(saved.seconds) : "");
-            setMessage("");
-            setEditing(true);
-          }}>
-            {saved ? "Modifica minutaggio" : "Salva minutaggio"}
-          </button>
-        )}
-      </div>
-      {editing && (
+      {(saved || !editing) && (
+        <div className="row">
+          {saved ? (
+            <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => void remove()}>
+              Rimuovi punto
+            </button>
+          ) : (
+            <button type="button" className="btn btn-outline btn-sm" disabled={records === null || busy} onClick={() => {
+              setInput("");
+              setMessage("");
+              setEditing(true);
+            }}>
+              Salva minutaggio
+            </button>
+          )}
+        </div>
+      )}
+      {!saved && editing && (
         <form className="row" onSubmit={(event) => void save(event)}>
           <label htmlFor="movie-position" className="sr-only">Punto di ripresa</label>
           <input
@@ -234,7 +246,6 @@ function MovieProgressForm({ uid, id, title, poster, children }: MovieProgressPr
             setEditing(false);
             setMessage("");
           }}>Annulla</button>
-          {saved && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void remove()}>Rimuovi punto</button>}
           <span id="movie-position-format" className="muted" style={{ fontSize: 13, flexBasis: "100%" }}>Usa minuti interi, minuti.secondi o ore.minuti.secondi.</span>
         </form>
       )}
