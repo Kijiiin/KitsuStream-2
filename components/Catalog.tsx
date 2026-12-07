@@ -4,7 +4,8 @@ import { getCatalog, type Sort } from "@/lib/tmdb";
 import type { MediaType } from "@/lib/types";
 import { MediaCard } from "./MediaCard";
 import { TmdbNotice } from "./TmdbNotice";
-import { formatRating, yearOf } from "@/lib/format";
+import { yearOf } from "@/lib/format";
+import { TmdbRating } from "./TmdbRating";
 
 export type CatalogParams = Promise<{ ordina?: string; generi?: string; pagina?: string }>;
 
@@ -92,7 +93,7 @@ export async function Catalog({ type, searchParams }: { type: MediaType; searchP
       {result && (
         <div className="grid">
           {result.items.map((i) => (
-            <MediaCard key={i.id} item={i} sub={`${yearOf(i.date) || "—"}${i.rating ? ` · ★ ${formatRating(i.rating)}` : ""}`} />
+            <MediaCard key={i.id} item={i} sub={<>{yearOf(i.date) || "—"}{i.rating ? <>{" · "}<TmdbRating value={i.rating} /></> : null}</>} />
           ))}
         </div>
       )}
