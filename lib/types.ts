@@ -32,6 +32,7 @@ export interface UserDoc {
   username?: string;
   email?: string;
   createdAt?: unknown;
+  episodePositions?: Record<string, unknown>;
   /** Nuovo: voto personale 1–5, chiave "movie_123" / "tv_456". */
   ratings?: Record<string, number>;
 }
