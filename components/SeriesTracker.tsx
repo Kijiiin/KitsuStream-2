@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { createContext, useContext, useEffect, useState } from "react";
 import { cmp, epLabel, nextAfter, prevOf, realSeasons, totalEpisodes, watchedCount, type Ep, type SeasonInfo } from "@/lib/episodes";
-import { readEpisodePositions, type EpisodePosition } from "@/lib/desktop-progress";
+import { readEpisodePositions, removeEpisodePositions, type EpisodePosition } from "@/lib/desktop-progress";
 import { formatDate, img } from "@/lib/format";
 import type { Episode, Season } from "@/lib/tmdb";
 import { CheckIcon } from "./Icons";
@@ -101,8 +101,11 @@ export function ProgressBox() {
 
 export function Episodes({ tvId, initial }: { tvId: number; initial: Season | null }) {
   const { title, poster, positions, last, next, seasons, airedUntil, setLast, season, setSeason } = useTracker();
+  const { user } = useUser();
   const [cache, setCache] = useState<Record<number, Episode[]>>(initial ? { [initial.season_number]: initial.episodes } : {});
   const [error, setError] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [removalStatus, setRemovalStatus] = useState("");
   const list = realSeasons(seasons);
 
   useEffect(() => {
@@ -117,6 +120,21 @@ export function Episodes({ tvId, initial }: { tvId: number; initial: Season | nu
   const eps = cache[season];
   const seasonInfo = list.find((s) => s.season_number === season);
   const seasonDone = !!last && !!seasonInfo && cmp(last, { season, episode: seasonInfo.episode_count }) >= 0;
+
+  async function removePosition(episode?: Ep) {
+    if (!user || removing) return;
+    if (!episode && !confirm("Rimuovere tutti i minutaggi salvati per questa serie?")) return;
+    setRemoving(true);
+    setRemovalStatus("");
+    try {
+      await removeEpisodePositions(user.uid, tvId, episode);
+      setRemovalStatus(episode ? `Minutaggio rimosso per ${epLabel(episode)}.` : "Tutti i minutaggi della serie sono stati rimossi.");
+    } catch {
+      setRemovalStatus("Non è stato possibile rimuovere i minutaggi. Riprova.");
+    } finally {
+      setRemoving(false);
+    }
+  }
 
   const toggle = (e: Ep) => {
     const watched = !!last && cmp(e, last) <= 0;
@@ -137,6 +155,12 @@ export function Episodes({ tvId, initial }: { tvId: number; initial: Season | nu
               </button>
             ))}
           </div>
+          {positions.length > 0 && (
+            <button type="button" className="btn btn-outline btn-sm" disabled={removing}
+              onClick={() => void removePosition()}>
+              Rimuovi tutti i minutaggi
+            </button>
+          )}
           {seasonInfo && (
             <button className="btn btn-outline btn-sm" onClick={() => setLast(seasonDone ? prevOf({ season, episode: 1 }, seasons) : { season, episode: seasonInfo.episode_count })}>
               {seasonDone ? "Segna stagione da vedere" : "Segna stagione come vista"}
@@ -144,6 +168,7 @@ export function Episodes({ tvId, initial }: { tvId: number; initial: Season | nu
           )}
         </div>
       </div>
+      <p className={removalStatus ? "muted" : "sr-only"} role="status">{removalStatus}</p>
       <div className="list-box">
         {error && <div style={{ padding: 20 }} className="muted">Impossibile caricare gli episodi. Riprova.</div>}
         {!eps && !error && <div style={{ padding: 20 }} className="muted">Caricamento episodi…</div>}
@@ -161,7 +186,16 @@ export function Episodes({ tvId, initial }: { tvId: number; initial: Season | nu
                 <span className="muted" style={{ fontSize: 13 }}>
                   {[ep.runtime ? `${ep.runtime} min` : "", ep.air_date ? formatDate(ep.air_date) : "Data da annunciare"].filter(Boolean).join(" · ")}
                 </span>
-                {saved && <span className="tag">Minutaggio salvato · {formatMoviePosition(saved.seconds)}</span>}
+                {saved && (
+                  <span className="row" style={{ gap: 8 }}>
+                    <span className="tag">Minutaggio salvato · {formatMoviePosition(saved.seconds)}</span>
+                    <button type="button" className="btn btn-outline btn-xs" disabled={removing}
+                      aria-label={`Rimuovi il minutaggio di ${epLabel(e)}`}
+                      onClick={() => void removePosition(e)}>
+                      Rimuovi punto
+                    </button>
+                  </span>
+                )}
                 {ep.overview && <p>{ep.overview}</p>}
               </span>
               {isNext && <span className="tag">Prossimo</span>}
@@ -173,6 +207,7 @@ export function Episodes({ tvId, initial }: { tvId: number; initial: Season | nu
                 tracking={{ title, poster }}
                 startAt={saved?.seconds}
                 label={saved ? `Riprendi da ${formatMoviePosition(saved.seconds)}` : undefined}
+                disabled={removing}
                 compact
               />
               <button
