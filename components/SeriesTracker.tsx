@@ -7,6 +7,7 @@ import { readEpisodePositions, type EpisodePosition } from "@/lib/desktop-progre
 import { formatDate, img } from "@/lib/format";
 import type { Episode, Season } from "@/lib/tmdb";
 import { CheckIcon } from "./Icons";
+import { formatMoviePosition } from "./MovieProgress";
 import { useUser } from "./UserProvider";
 import { WatchButton } from "./WatchButton";
 
@@ -62,6 +63,7 @@ export function ProgressBox() {
   const total = totalEpisodes(seasons);
   const seen = watchedCount(last, seasons);
   const canMark = next && (!airedUntil || cmp(next, airedUntil) <= 0);
+  const saved = next && positions.find((entry) => cmp(entry, next) === 0);
   if (!total) return null;
   return (
     <>
@@ -80,8 +82,10 @@ export function ProgressBox() {
             season={next.season}
             episode={next.episode}
             tracking={{ title, poster }}
-            startAt={positions.find((entry) => entry.season === next.season && entry.episode === next.episode)?.seconds}
-            label={`${last ? "Continua" : "Inizia a guardare"} · ${epLabel(next)}`}
+            startAt={saved?.seconds}
+            label={saved
+              ? `Riprendi da ${formatMoviePosition(saved.seconds)} · ${epLabel(next)}`
+              : `${last ? "Continua" : "Inizia a guardare"} · ${epLabel(next)}`}
           />
         ) : (
           <button className="btn btn-primary" disabled>{next ? "Episodio non ancora uscito" : "Serie completata"}</button>
@@ -148,6 +152,7 @@ export function Episodes({ tvId, initial }: { tvId: number; initial: Season | nu
           const watched = !!last && cmp(e, last) <= 0;
           const isNext = !!next && cmp(e, next) === 0;
           const aired = !airedUntil || cmp(e, airedUntil) <= 0;
+          const saved = positions.find((entry) => cmp(entry, e) === 0);
           return (
             <div key={ep.id} className={`ep-row${isNext ? " is-next" : ""}`}>
               <span className="still">{ep.still_path ? <Image src={img(ep.still_path, "w342")!} alt="" fill sizes="120px" /> : `E${ep.episode_number}`}</span>
@@ -156,10 +161,20 @@ export function Episodes({ tvId, initial }: { tvId: number; initial: Season | nu
                 <span className="muted" style={{ fontSize: 13 }}>
                   {[ep.runtime ? `${ep.runtime} min` : "", ep.air_date ? formatDate(ep.air_date) : "Data da annunciare"].filter(Boolean).join(" · ")}
                 </span>
+                {saved && <span className="tag">Minutaggio salvato · {formatMoviePosition(saved.seconds)}</span>}
                 {ep.overview && <p>{ep.overview}</p>}
               </span>
               {isNext && <span className="tag">Prossimo</span>}
-              <WatchButton kind="tv" tmdbId={tvId} season={season} episode={ep.episode_number} tracking={{ title, poster }} startAt={positions.find((entry) => entry.season === season && entry.episode === ep.episode_number)?.seconds} compact />
+              <WatchButton
+                kind="tv"
+                tmdbId={tvId}
+                season={season}
+                episode={ep.episode_number}
+                tracking={{ title, poster }}
+                startAt={saved?.seconds}
+                label={saved ? `Riprendi da ${formatMoviePosition(saved.seconds)}` : undefined}
+                compact
+              />
               <button
                 className="check check-lg"
                 aria-pressed={watched}
