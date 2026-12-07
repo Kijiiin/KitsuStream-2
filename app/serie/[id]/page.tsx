@@ -2,11 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { TmdbNotice } from "@/components/TmdbNotice";
+import { TmdbRating } from "@/components/TmdbRating";
 import { DetailActions } from "@/components/DetailActions";
 import { Backdrop, CastRail, DetailPoster, Providers, SimilarRail } from "@/components/DetailParts";
 import { Episodes, ProgressBox, SeriesTracker } from "@/components/SeriesTracker";
 import { realSeasons } from "@/lib/episodes";
-import { formatRating, toListItem, yearOf } from "@/lib/format";
+import { toListItem, yearOf } from "@/lib/format";
 import { getSeason, getTv, pickTrailer, toCard } from "@/lib/tmdb";
 
 type Props = { params: Promise<{ id: string }> };
@@ -62,7 +63,7 @@ export default async function TvPage({ params }: Props) {
               {t.first_air_date && <span>{years}</span>}
               <span>{t.number_of_seasons} {t.number_of_seasons === 1 ? "stagione" : "stagioni"} · {t.number_of_episodes} episodi</span>
               {t.genres.length > 0 && <span>{t.genres.slice(0, 3).map((g) => g.name).join(" · ")}</span>}
-              {t.vote_average ? <span className="meta-hot">★ {formatRating(t.vote_average)} TMDB</span> : null}
+              <TmdbRating value={t.vote_average} className="meta-hot" showSource />
               {STATUS[t.status] && <span className="meta-ok">{STATUS[t.status]}</span>}
             </div>
             {t.tagline && <p className="tagline">{t.tagline}</p>}
