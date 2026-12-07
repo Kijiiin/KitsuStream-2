@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { cmp, epLabel, nextAfter, type Ep } from "@/lib/episodes";
+import { episodeKey, readEpisodePositions, removeEpisodePositions, type EpisodePosition } from "@/lib/desktop-progress";
 import { hrefFor, img, tmdbIdOf } from "@/lib/format";
 import { formatMoviePosition, removeMoviePosition, useMoviePositions } from "./MovieProgress";
 import type { TvDetail } from "@/lib/tmdb";
@@ -16,11 +17,11 @@ type Row = {
   poster: string | null;
   tag: string;
   order: number;
-} & ({ type: "movie"; seconds: number } | { type: "tv"; line: string });
+} & ({ type: "movie"; seconds: number } | { type: "tv"; line: string } | { type: "episode"; season: number; episode: number; seconds: number; line: string });
 
 /** Film e serie da riprendere, ordinati per ultimo avanzamento. */
 export function ContinueWatching() {
-  const { ready, user, items, getProgress } = useUser();
+  const { ready, user, items, data, getProgress } = useUser();
   const uid = user?.uid;
   const movies = useMoviePositions(uid);
   const [seriesResult, setSeriesResult] = useState<{ uid: string; key: string; rows: Row[] } | null>(null);
@@ -73,8 +74,19 @@ export function ContinueWatching() {
     tag: "Film",
     order: movie.timestamp,
   }));
-  const rows = [...pendingMovieRows, ...(seriesLoaded && key ? seriesResult?.rows ?? [] : [])]
-    .sort((a, b) => b.order - a.order).slice(0, 8);
+  const latestEpisodeBySeries = new Map<number, EpisodePosition>();
+  for (const entry of readEpisodePositions(data?.episodePositions)) {
+    const previous = latestEpisodeBySeries.get(entry.id);
+    if (!previous || entry.timestamp > previous.timestamp) latestEpisodeBySeries.set(entry.id, entry);
+  }
+  const pendingEpisodeRows: Row[] = [...latestEpisodeBySeries.values()].map((entry) => ({
+    ...entry, type: "episode", line: epLabel(entry), tag: "Episodio", order: entry.timestamp,
+  }));
+  const nextEpisodes = seriesLoaded && key
+    ? seriesResult?.rows.filter((entry) => !latestEpisodeBySeries.has(entry.id)) ?? []
+    : [];
+  const resumable = [...pendingMovieRows, ...pendingEpisodeRows].sort((a, b) => b.order - a.order);
+  const rows = [...resumable, ...nextEpisodes.sort((a, b) => b.order - a.order)].slice(0, 8);
 
   if (!ready) return null;
 
@@ -95,12 +107,12 @@ export function ContinueWatching() {
         </div>
       ) : rows.length === 0 ? (
         <div className="empty" style={{ padding: 32 }}>
-          <span className="muted">Salva il minutaggio di un film o segna un episodio come visto per riprendere da qui.</span>
+          <span className="muted">Qui compaiono i minutaggi di film e puntate e i prossimi episodi delle serie che segui.</span>
         </div>
       ) : (
         <div className="ep-grid">
-          {rows.map((row) => row.type === "movie" ? (
-            <MovieResumeCard key={`movie-${row.id}`} row={row} uid={user.uid} />
+          {rows.map((row) => row.type !== "tv" ? (
+            <ResumeCard key={row.type === "movie" ? `movie-${row.id}` : `episode-${episodeKey(row.id, row.season, row.episode)}`} row={row} uid={user.uid} />
           ) : (
             <Link key={`tv-${row.id}`} href={hrefFor("tv", row.id)} className="ep-card">
               <ResumeInfo row={row} />
@@ -118,14 +130,14 @@ function ResumeInfo({ row }: { row: Row }) {
       <span className="thumb">{row.poster && <Image src={row.poster} alt="" fill sizes="72px" />}</span>
       <span className="info">
         <span className="name">{row.title}</span>
-        {row.type === "tv" && <span className="muted" style={{ fontSize: 14 }}>{row.line}</span>}
+        {row.type !== "movie" && <span className="muted" style={{ fontSize: 14 }}>{row.line}</span>}
         <span className="tag">{row.tag}</span>
       </span>
     </>
   );
 }
 
-function MovieResumeCard({ row, uid }: { row: Extract<Row, { type: "movie" }>; uid: string }) {
+function ResumeCard({ row, uid }: { row: Exclude<Row, { type: "tv" }>; uid: string }) {
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState("");
 
@@ -134,7 +146,11 @@ function MovieResumeCard({ row, uid }: { row: Extract<Row, { type: "movie" }>; u
     setRemoving(true);
     setError("");
     try {
-      await removeMoviePosition(uid, row.id);
+      if (row.type === "movie") {
+        await removeMoviePosition(uid, row.id);
+      } else {
+        await removeEpisodePositions(uid, row.id, row);
+      }
     } catch {
       setError("Non è stato possibile rimuovere il punto. Riprova.");
     } finally {
@@ -144,14 +160,19 @@ function MovieResumeCard({ row, uid }: { row: Extract<Row, { type: "movie" }>; u
 
   return (
     <article className="ep-card" style={{ display: "grid", alignItems: "stretch", gap: 12 }}>
-      <Link href={hrefFor("movie", row.id)} style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0 }}>
+      <Link href={hrefFor(row.type === "movie" ? "movie" : "tv", row.id)} style={{ display: "flex", alignItems: "center", gap: 14, minWidth: 0 }}>
         <ResumeInfo row={row} />
       </Link>
       <div className="row" style={{ alignSelf: "end", gap: 8 }}>
-        <WatchButton kind="movie" tmdbId={row.id} startAt={row.seconds} compact disabled={removing}
-          label={`Riprendi da ${formatMoviePosition(row.seconds)}`} />
+        {row.type === "movie" ? (
+          <WatchButton kind="movie" tmdbId={row.id} startAt={row.seconds} compact disabled={removing}
+            tracking={{ title: row.title, poster: row.poster }} label={`Riprendi da ${formatMoviePosition(row.seconds)}`} />
+        ) : (
+          <WatchButton kind="tv" tmdbId={row.id} season={row.season} episode={row.episode} startAt={row.seconds}
+            tracking={{ title: row.title, poster: row.poster }} compact disabled={removing} label={`Riprendi da ${formatMoviePosition(row.seconds)}`} />
+        )}
         <button type="button" className="btn btn-outline btn-xs" onClick={() => void remove()} disabled={removing}
-          aria-label={`Rimuovi il punto salvato per ${row.title}`}>
+          aria-label={`Rimuovi il punto salvato per ${row.title}${row.type === "episode" ? `, ${epLabel(row)}` : ""}`}>
           {removing ? "Rimozione…" : "Rimuovi punto"}
         </button>
       </div>
