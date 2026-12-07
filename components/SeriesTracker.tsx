@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { createContext, useContext, useEffect, useState } from "react";
 import { cmp, epLabel, nextAfter, prevOf, realSeasons, totalEpisodes, watchedCount, type Ep, type SeasonInfo } from "@/lib/episodes";
+import { readEpisodePositions, type EpisodePosition } from "@/lib/desktop-progress";
 import { formatDate, img } from "@/lib/format";
 import type { Episode, Season } from "@/lib/tmdb";
 import { CheckIcon } from "./Icons";
@@ -11,6 +12,9 @@ import { WatchButton } from "./WatchButton";
 
 interface Ctx {
   tvId: number;
+  title: string;
+  poster: string | null;
+  positions: EpisodePosition[];
   last: Ep | null;
   next: Ep | null;
   seasons: SeasonInfo[];
@@ -23,8 +27,8 @@ const TrackerCtx = createContext<Ctx | null>(null);
 const useTracker = () => useContext(TrackerCtx)!;
 
 /** Avanzamento della serie: salvato in users/{uid}/progress/tv_{id} come nel vecchio sito. */
-export function SeriesTracker({ tvId, title, seasons, airedUntil, children }: { tvId: number; title: string; seasons: SeasonInfo[]; airedUntil: Ep | null; children: React.ReactNode }) {
-  const { user, ready, getProgress, setProgress } = useUser();
+export function SeriesTracker({ tvId, title, poster, seasons, airedUntil, children }: { tvId: number; title: string; poster?: string | null; seasons: SeasonInfo[]; airedUntil: Ep | null; children: React.ReactNode }) {
+  const { user, ready, data, getProgress, setProgress } = useUser();
   const [last, setLastState] = useState<Ep | null>(null);
   const first = realSeasons(seasons)[0]?.season_number ?? 1;
   const [season, setSeason] = useState(first);
@@ -50,11 +54,11 @@ export function SeriesTracker({ tvId, title, seasons, airedUntil, children }: { 
   };
 
   const next = nextAfter(last, seasons);
-  return <TrackerCtx.Provider value={{ tvId, last, next, seasons, airedUntil, setLast, season, setSeason }}>{children}</TrackerCtx.Provider>;
+  return <TrackerCtx.Provider value={{ tvId, title, poster: poster ?? null, positions: readEpisodePositions(data?.episodePositions).filter((entry) => entry.id === tvId), last, next, seasons, airedUntil, setLast, season, setSeason }}>{children}</TrackerCtx.Provider>;
 }
 
 export function ProgressBox() {
-  const { tvId, last, next, seasons, airedUntil, setLast, setSeason } = useTracker();
+  const { tvId, title, poster, positions, last, next, seasons, airedUntil, setLast, setSeason } = useTracker();
   const total = totalEpisodes(seasons);
   const seen = watchedCount(last, seasons);
   const canMark = next && (!airedUntil || cmp(next, airedUntil) <= 0);
@@ -75,6 +79,8 @@ export function ProgressBox() {
             tmdbId={tvId}
             season={next.season}
             episode={next.episode}
+            tracking={{ title, poster }}
+            startAt={positions.find((entry) => entry.season === next.season && entry.episode === next.episode)?.seconds}
             label={`${last ? "Continua" : "Inizia a guardare"} · ${epLabel(next)}`}
           />
         ) : (
@@ -90,7 +96,7 @@ export function ProgressBox() {
 }
 
 export function Episodes({ tvId, initial }: { tvId: number; initial: Season | null }) {
-  const { last, next, seasons, airedUntil, setLast, season, setSeason } = useTracker();
+  const { title, poster, positions, last, next, seasons, airedUntil, setLast, season, setSeason } = useTracker();
   const [cache, setCache] = useState<Record<number, Episode[]>>(initial ? { [initial.season_number]: initial.episodes } : {});
   const [error, setError] = useState(false);
   const list = realSeasons(seasons);
@@ -153,7 +159,7 @@ export function Episodes({ tvId, initial }: { tvId: number; initial: Season | nu
                 {ep.overview && <p>{ep.overview}</p>}
               </span>
               {isNext && <span className="tag">Prossimo</span>}
-              <WatchButton kind="tv" tmdbId={tvId} season={season} episode={ep.episode_number} compact />
+              <WatchButton kind="tv" tmdbId={tvId} season={season} episode={ep.episode_number} tracking={{ title, poster }} startAt={positions.find((entry) => entry.season === season && entry.episode === ep.episode_number)?.seconds} compact />
               <button
                 className="check check-lg"
                 aria-pressed={watched}
