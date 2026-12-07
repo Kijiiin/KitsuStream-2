@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { SeriesLanguages, TrackOffer } from "@/app/api/series-languages/[id]/route";
+import type { SeriesLanguages, TrackOffer } from "@/lib/series-languages";
 
 type Result =
   | { status: "loading" | "unavailable" | "not-configured" }
@@ -14,7 +14,7 @@ export function useSeriesLanguages(tvId: number) {
     const controller = new AbortController();
     async function load() {
       try {
-        const response = await fetch(`/api/series-languages/${tvId}`, { signal: controller.signal });
+        const response = await fetch(`/api/series-languages?id=${tvId}`, { signal: controller.signal });
         const payload = await response.json();
         if (controller.signal.aborted) return;
         if (!response.ok) {
