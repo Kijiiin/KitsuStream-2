@@ -7,7 +7,7 @@ import { readEpisodePositions, removeEpisodePositions, type EpisodePosition } fr
 import { forgetWatchedEpisodes, readWatchedEpisodes } from "@/lib/watch-completion";
 import { formatDate, img } from "@/lib/format";
 import type { Episode, Season } from "@/lib/tmdb";
-import { EpisodeLanguages, SeasonLanguages, useSeriesLanguages } from "./SeriesLanguages";
+import { catalogOffers, EpisodeLanguages, SeasonLanguages, useSeriesLanguages, type EpisodeCatalog } from "./SeriesLanguages";
 import { CheckIcon } from "./Icons";
 import { formatMoviePosition } from "./MovieProgress";
 import { useUser } from "./UserProvider";
@@ -127,6 +127,7 @@ export function ProgressBox() {
 
 export function Episodes({ tvId, initial, originalLanguage }: { tvId: number; initial: Season | null; originalLanguage?: string }) {
   const languageResult = useSeriesLanguages(tvId);
+  const [selectedCatalog, setSelectedCatalog] = useState<EpisodeCatalog>();
   const { title, poster, positions, individuallyWatched, uncheckWatched, last, next, seasons, airedUntil, setLast, season, setSeason } = useTracker();
   const { user } = useUser();
   const [cache, setCache] = useState<Record<number, Episode[]>>(initial ? { [initial.season_number]: initial.episodes } : {});
@@ -145,6 +146,13 @@ export function Episodes({ tvId, initial, originalLanguage }: { tvId: number; in
   }, [season, tvId, cache]);
 
   const eps = cache[season];
+  const catalogEpisodes = languageResult.status === "ready" ? languageResult.seasons[season]?.episodes : undefined;
+  const italianEpisodes = eps?.filter((ep) => catalogOffers(catalogEpisodes?.[ep.episode_number] ?? [], "italian").length > 0);
+  const originalEpisodes = eps?.filter((ep) => catalogOffers(catalogEpisodes?.[ep.episode_number] ?? [], "original", originalLanguage).length > 0);
+  const counts = italianEpisodes && originalEpisodes ? { italian: italianEpisodes.length, original: originalEpisodes.length } : undefined;
+  const hasCatalog = !!counts && counts.italian + counts.original > 0;
+  const catalog = selectedCatalog ?? (counts?.italian === 0 && counts.original > 0 ? "original" : "italian");
+  const visibleEpisodes = hasCatalog ? (catalog === "italian" ? italianEpisodes : originalEpisodes) : eps;
   const seasonInfo = list.find((s) => s.season_number === season);
   const seasonDone = !!last && !!seasonInfo && cmp(last, { season, episode: seasonInfo.episode_count }) >= 0;
 
@@ -200,11 +208,11 @@ export function Episodes({ tvId, initial, originalLanguage }: { tvId: number; in
         </div>
       </div>
       <p className={removalStatus ? "muted" : "sr-only"} role="status">{removalStatus}</p>
-      <SeasonLanguages result={languageResult} season={season} episodeNumbers={eps?.map((ep) => ep.episode_number)} original={originalLanguage} />
+      <SeasonLanguages result={languageResult} season={season} catalog={catalog} onCatalogChange={setSelectedCatalog} counts={counts} original={originalLanguage} />
       <div className="list-box">
         {error && <div style={{ padding: 20 }} className="muted">Impossibile caricare gli episodi. Riprova.</div>}
         {!eps && !error && <div style={{ padding: 20 }} className="muted">Caricamento episodi…</div>}
-        {eps?.map((ep) => {
+        {visibleEpisodes?.map((ep) => {
           const e = { season, episode: ep.episode_number };
           const watched = (!!last && cmp(e, last) <= 0) || individuallyWatched.some((entry) => cmp(entry, e) === 0);
           const isNext = !!next && cmp(e, next) === 0;
@@ -229,7 +237,12 @@ export function Episodes({ tvId, initial, originalLanguage }: { tvId: number; in
                   </span>
                 )}
                 {languageResult.status === "ready" && (
-                  <EpisodeLanguages offers={languageResult.seasons[season]?.episodes[ep.episode_number] ?? []} original={originalLanguage} />
+                  <EpisodeLanguages
+                    offers={hasCatalog
+                      ? catalogOffers(catalogEpisodes?.[ep.episode_number] ?? [], catalog, originalLanguage)
+                      : catalogEpisodes?.[ep.episode_number] ?? []}
+                    original={originalLanguage}
+                  />
                 )}
                 {ep.overview && <p>{ep.overview}</p>}
               </span>
