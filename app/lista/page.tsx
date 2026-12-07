@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { CheckIcon, ChevronRight } from "@/components/Icons";
 import { Poster } from "@/components/MediaCard";
+import { TmdbRating } from "@/components/TmdbRating";
 import { useUser, type Located } from "@/components/UserProvider";
 import { deleteBackup, downloadJson, loadBackups, type Backup } from "@/lib/backup";
-import { formatDate, formatRating, formatRuntime, hrefFor, img, tmdbIdOf, yearOf } from "@/lib/format";
+import { formatDate, formatRuntime, hrefFor, img, tmdbIdOf, yearOf } from "@/lib/format";
 import { GENRES } from "@/lib/genres";
 import type { MovieDetail } from "@/lib/tmdb";
 import { convertTvTime, parseTvTime } from "@/lib/tvtime";
@@ -226,7 +227,7 @@ export default function ListaPage() {
                       ) : (
                         <div className="poster"><Poster src={i.poster} title={i.title} sizes="180px" /></div>
                       )}
-                      {i.rating ? <span className="score">★ {formatRating(Number(i.rating))}</span> : null}
+                      <TmdbRating value={i.rating === null ? null : Number(i.rating)} className="score" />
                       {selecting && <span className="sel-box" aria-hidden="true" data-on={sel}>{sel ? "✓" : ""}</span>}
                     </div>
                     <div className="card-foot" style={{ alignItems: "flex-start" }}>
@@ -484,11 +485,10 @@ function RandomMovieResult({
   const { id, item, movie } = picked;
   const title = movie?.title || item.title;
   const poster = img(movie?.poster_path, "w342") || item.poster;
-  const rating = movie?.vote_average || item.rating;
+  const rating = Number(movie?.vote_average || item.rating);
   const facts = [
     yearOf(movie?.release_date || item.release_date) || (item.year && item.year !== "N/D" ? item.year : ""),
     formatRuntime(movie?.runtime),
-    rating ? `★ ${formatRating(rating)}` : "",
   ].filter(Boolean);
 
   return (
@@ -506,7 +506,12 @@ function RandomMovieResult({
       </div>
       <div style={{ flex: "1 1 200px", minWidth: 0, display: "grid", gap: 8 }}>
         <h3 style={{ margin: 0, fontSize: 24 }}>{title}</h3>
-        {facts.length > 0 && <p className="muted" style={{ margin: 0 }}>{facts.join(" · ")}</p>}
+        {(facts.length > 0 || rating > 0) && (
+          <p className="muted" style={{ margin: 0 }}>
+            {facts.join(" · ")}
+            {rating > 0 && <>{facts.length > 0 && " · "}<TmdbRating value={rating} /></>}
+          </p>
+        )}
         {!!movie?.genres?.length && (
           <div className="row" style={{ gap: 6 }}>
             {movie.genres.map((entry) => <span key={entry.id} className="tag">{entry.name}</span>)}
