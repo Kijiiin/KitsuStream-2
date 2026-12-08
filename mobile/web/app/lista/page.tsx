@@ -213,7 +213,7 @@ export default function ListaPage() {
               <Link href="/" className="btn btn-primary btn-sm">Scopri qualcosa da vedere</Link>
             </div>
           ) : (
-            <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: "24px 18px" }}>
+            <div className="grid">
               {visible.map((i) => {
                 const k = keyOf(i);
                 const sel = selected.has(k);
