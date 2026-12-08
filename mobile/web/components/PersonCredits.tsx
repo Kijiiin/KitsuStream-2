@@ -4,6 +4,7 @@ import { useState } from "react";
 import { yearOf } from "@/lib/format";
 import type { CardItem, MediaType } from "@/lib/types";
 import { MediaCard } from "./MediaCard";
+import styles from "./PersonCredits.module.css";
 
 export interface Credit {
   item: CardItem;
@@ -48,60 +49,64 @@ export function PersonCredits({ acting, directing, preferDirecting }: { acting: 
     .sort(CREDIT_SORTERS[sort]);
 
   return (
-    <section className="section" style={{ background: "var(--surface)", borderRadius: 28, padding: 28 }}>
-      <div className="toolbar">
-        <div className="seg" role="tablist" aria-label="Ruolo" style={{ background: "var(--bg)" }}>
-          <button role="tab" aria-selected={tab === "acting"} onClick={() => setTab("acting")}>Recitazione ({acting.length})</button>
-          <button role="tab" aria-selected={tab === "directing"} onClick={() => setTab("directing")}>Regia ({directing.length})</button>
+    <section className={styles.filmography} aria-label="Filmografia">
+      <div className={styles.controls}>
+        <h2 className={styles.heading}>Filmografia</h2>
+        <div className={`seg ${styles.roles}`} role="group" aria-label="Ruolo">
+          <button type="button" aria-pressed={tab === "acting"} onClick={() => setTab("acting")}>Recitazione ({acting.length})</button>
+          <button type="button" aria-pressed={tab === "directing"} onClick={() => setTab("directing")}>Regia ({directing.length})</button>
         </div>
-        <div className="row">
-          <div className="row" role="group" aria-label="Tipo">
-            {([["all", "Tutti"], ["movie", "Film"], ["tv", "Serie TV"]] as const).map(([k, l]) => (
-              <button key={k} type="button" className="pill" aria-pressed={kind === k} onClick={() => setKind(k)}>{l}</button>
-            ))}
-          </div>
-          <label className="row muted" style={{ fontSize: 13 }}>
-            Ordina per
-            <select className="input" value={sort} onChange={(event) => setSort(event.target.value as CreditSort)}>
-              <option value="popular">Più popolari</option>
-              <option value="newest">Uscita: dal più recente</option>
-              <option value="oldest">Uscita: dal meno recente</option>
-              <option value="rating">Voto: dal più alto</option>
-            </select>
-          </label>
-        </div>
-      </div>
-      <div style={{ display: "grid", gap: 8, maxWidth: 480 }}>
-        <label style={{ display: "grid", gap: 6, fontSize: 14 }}>
-          Cerca nella filmografia
+        <label className={styles.search}>
+          <span className="sr-only">Cerca nella filmografia</span>
           <input
             className="input"
             type="search"
-            placeholder="Titolo di un film o di una serie"
+            placeholder="Cerca nella filmografia"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
         </label>
-        {words.length > 0 && list.length > 0 && (
-          <span className="muted" role="status" style={{ fontSize: 13 }}>
-            {list.length === 1 ? "1 titolo trovato" : `${list.length} titoli trovati`}
-          </span>
-        )}
+        <div className={styles.filters}>
+          <div className={styles.types} role="group" aria-label="Tipo di titolo">
+            {([["all", "Tutti"], ["movie", "Film"], ["tv", "Serie TV"]] as const).map(([k, label]) => (
+              <button key={k} type="button" className="pill" aria-pressed={kind === k} onClick={() => setKind(k)}>{label}</button>
+            ))}
+          </div>
+          <label className={`muted ${styles.order}`}>
+            <span>Ordina per</span>
+            <select className="input" value={sort} onChange={(event) => setSort(event.target.value as CreditSort)}>
+              <option value="popular">Più popolari</option>
+              <option value="newest">Più recenti</option>
+              <option value="oldest">Meno recenti</option>
+              <option value="rating">Voto più alto</option>
+            </select>
+          </label>
+        </div>
       </div>
       {list.length === 0 ? (
-        <div className="empty" style={{ background: "var(--bg)" }}>
+        <div className="empty">
           <span className="muted" role="status">
             {words.length > 0 ? "Nessun titolo trovato con la ricerca e i filtri attivi." : "Nessun titolo per questo filtro."}
           </span>
         </div>
       ) : (
-        <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))" }}>
-          {list.map((c) => (
-            <MediaCard key={`${c.item.type}-${c.item.id}`} item={c.item} sub={[yearOf(c.item.date) || "In arrivo", c.role].filter(Boolean).join(" · ")} />
-          ))}
-        </div>
+        <>
+          {words.length > 0 && (
+            <p className={`muted ${styles.resultCount}`} role="status">
+              {list.length === 1 ? "1 titolo trovato" : `${list.length} titoli trovati`}
+            </p>
+          )}
+          <div className={styles.grid}>
+            {list.map((credit) => (
+              <MediaCard
+                key={`${credit.item.type}-${credit.item.id}`}
+                item={credit.item}
+                sub={[yearOf(credit.item.date) || "In arrivo", credit.role].filter(Boolean).join(" · ")}
+              />
+            ))}
+          </div>
+        </>
       )}
     </section>
   );
 }
-
