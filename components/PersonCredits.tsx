@@ -13,6 +13,10 @@ export interface Credit {
 
 type CreditSort = "popular" | "newest" | "oldest" | "rating";
 
+function normalizeTitle(value: string) {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
 function compareDates(a: Credit, b: Credit, oldest = false) {
   const first = a.item.date;
   const second = b.item.date;
@@ -32,8 +36,15 @@ export function PersonCredits({ acting, directing, preferDirecting }: { acting: 
   const [tab, setTab] = useState<"acting" | "directing">(preferDirecting && directing.length ? "directing" : acting.length ? "acting" : "directing");
   const [kind, setKind] = useState<"all" | MediaType>("all");
   const [sort, setSort] = useState<CreditSort>("popular");
+  const [query, setQuery] = useState("");
+  const words = normalizeTitle(query).match(/[\p{L}\p{N}]+/gu) ?? [];
   const list = (tab === "acting" ? acting : directing)
-    .filter((c) => kind === "all" || c.item.type === kind)
+    .filter((credit) => kind === "all" || credit.item.type === kind)
+    .filter((credit) => {
+      if (!words.length) return true;
+      const title = normalizeTitle(credit.item.title);
+      return words.every((word) => title.includes(word));
+    })
     .sort(CREDIT_SORTERS[sort]);
 
   return (
@@ -60,8 +71,29 @@ export function PersonCredits({ acting, directing, preferDirecting }: { acting: 
           </label>
         </div>
       </div>
+      <div style={{ display: "grid", gap: 8, maxWidth: 480 }}>
+        <label style={{ display: "grid", gap: 6, fontSize: 14 }}>
+          Cerca nella filmografia
+          <input
+            className="input"
+            type="search"
+            placeholder="Titolo di un film o di una serie"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </label>
+        {words.length > 0 && list.length > 0 && (
+          <span className="muted" role="status" style={{ fontSize: 13 }}>
+            {list.length === 1 ? "1 titolo trovato" : `${list.length} titoli trovati`}
+          </span>
+        )}
+      </div>
       {list.length === 0 ? (
-        <div className="empty" style={{ background: "var(--bg)" }}><span className="muted">Nessun titolo per questo filtro.</span></div>
+        <div className="empty" style={{ background: "var(--bg)" }}>
+          <span className="muted" role="status">
+            {words.length > 0 ? "Nessun titolo trovato con la ricerca e i filtri attivi." : "Nessun titolo per questo filtro."}
+          </span>
+        </div>
       ) : (
         <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))" }}>
           {list.map((c) => (
@@ -72,3 +104,4 @@ export function PersonCredits({ acting, directing, preferDirecting }: { acting: 
     </section>
   );
 }
+
