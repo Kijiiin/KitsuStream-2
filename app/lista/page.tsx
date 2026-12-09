@@ -19,11 +19,31 @@ const keyOf = (i: Key) => `${i.type}_${i.id}`;
 const completedDateOf = (item: ListItem) => item.completedDate || item.watched_at?.slice(0, 10) || "";
 const COLORS = ["#F2A65A", "#8AA8FF", "#E57BA8", "#9FE3C1", "#FFC2A1", "#B9A8FF", "#F2D27A"];
 
+type ListView = { folder: string | null | undefined; tab: "todo" | "done" };
+
+function readListView(params: URLSearchParams): ListView {
+  const name = params.get("cartella");
+  return {
+    folder: name === null ? undefined : name || null,
+    tab: params.get("tab") === "completati" ? "done" : "todo",
+  };
+}
+
+function replaceListParam(name: "cartella" | "tab", value?: string) {
+  const url = new URL(window.location.href);
+  if (!/^\/lista\/?$/.test(url.pathname)) return null;
+  if (value === undefined) url.searchParams.delete(name);
+  else url.searchParams.set(name, value);
+  window.history.replaceState(null, "", url);
+  return readListView(url.searchParams);
+}
+
 export default function ListaPage() {
   const u = useUser();
   const { ready, user, items, data } = u;
-  const [folder, setFolder] = useState<string | null | undefined>(undefined);
-  const [tab, setTab] = useState<"todo" | "done">("todo");
+  const [view, setView] = useState<ListView | null>(null);
+  const folder = view?.folder;
+  const tab = view?.tab ?? "todo";
   const [kind, setKind] = useState<"all" | MediaType>("all");
   const [sort, setSort] = useState<Sort>("added");
   const [selecting, setSelecting] = useState(false);
@@ -33,10 +53,22 @@ export default function ListaPage() {
   const [modal, setModal] = useState<null | "backup" | "import" | "random">(null);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("backup")) setModal("backup");
-    if (params.get("tab") === "completati") setTab("done");
+    const syncView = () => setView(readListView(new URLSearchParams(window.location.search)));
+    syncView();
+    if (new URLSearchParams(window.location.search).get("backup")) setModal("backup");
+    window.addEventListener("popstate", syncView);
+    return () => window.removeEventListener("popstate", syncView);
   }, []);
+
+  function setFolder(next: ListView["folder"]) {
+    const updated = replaceListParam("cartella", next === null ? "" : next);
+    if (updated) setView(updated);
+  }
+
+  function setTab(next: ListView["tab"]) {
+    const updated = replaceListParam("tab", next === "done" ? "completati" : undefined);
+    if (updated) setView(updated);
+  }
 
   const folderNames = Object.keys(data?.folders ?? {});
   const color = (name: string | null) => (name ? COLORS[folderNames.indexOf(name) % COLORS.length] : "var(--dim)");
@@ -65,7 +97,7 @@ export default function ListaPage() {
     }
   };
 
-  if (!ready) return <div className="container page"><p className="muted">Caricamento…</p></div>;
+  if (!ready || !view) return <div className="container page"><p className="muted">Caricamento…</p></div>;
   if (!user)
     return (
       <div className="container page">
