@@ -38,7 +38,8 @@ public final class OfflinePlayerActivity extends Activity {
         owner=watched().getString("owner","");
         String identity=target==null?null:LocalDownloads.key(target);
         watchedKey="seen:"+owner+":"+(identity==null?file.toString():identity);
-        cinema.offlineActions(this::confirmWatched,this::openFollowing);
+        actionBar=cinema.offlineActions(this::confirmWatched,this::openFollowing);
+        layout.addView(actionBar,0,new LinearLayout.LayoutParams(-1,-2));
         refreshWatched();
         int season=target==null?getIntent().getIntExtra("season",-1):target.optInt("season",-1);
         int ep=target==null?getIntent().getIntExtra("episode",-1):target.optInt("episode",-1);
@@ -97,6 +98,23 @@ public final class OfflinePlayerActivity extends Activity {
                     edit.apply();refreshWatched();
                 }).show();
     }
+    private boolean expanded;
+    private LinearLayout layout,actionBar;
+    private void fullscreen(boolean value){
+        expanded=value;
+        actionBar.setVisibility(value?View.GONE:View.VISIBLE);
+        cinema.fullscreenLabel(value);
+        if(android.os.Build.VERSION.SDK_INT>=30){
+            android.view.WindowInsetsController bars=getWindow().getInsetsController();
+            if(bars!=null){
+                bars.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                if(value)bars.hide(android.view.WindowInsets.Type.systemBars());
+                else bars.show(android.view.WindowInsets.Type.systemBars());
+            }
+        }else getWindow().getDecorView().setSystemUiVisibility(value?View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY:View.SYSTEM_UI_FLAG_VISIBLE);
+        layout.requestApplyInsets();
+    }
+    @Override public void onBackPressed(){if(expanded)fullscreen(false);else super.onBackPressed();}
     private ExoPlayer player;
     private PlayerView surface;
     private CinemaControls cinema;
@@ -125,12 +143,15 @@ public final class OfflinePlayerActivity extends Activity {
         }
         FrameLayout root=new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
-        root.setOnApplyWindowInsetsListener((v,insets)->{
+        layout=new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setOnApplyWindowInsetsListener((v,insets)->{
             v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),
                     insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());
             return insets;
         });
-        setContentView(root);
+        setContentView(layout);
+        layout.addView(root,new LinearLayout.LayoutParams(-1,0,1));
         surface=new PlayerView(this);
         surface.setShowSubtitleButton(false);
         surface.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
@@ -148,9 +169,10 @@ public final class OfflinePlayerActivity extends Activity {
                         else choose(type);
                     }).setNegativeButton("Chiudi",null).show();
             }
-        },null,null);
+        },null,()->fullscreen(!expanded));
         root.addView(cinema,new FrameLayout.LayoutParams(-1,-1));
         setupActions(file);
+        fullscreen(state!=null && state.getBoolean("expanded"));
         new Thread(()->readNames(file),"KitsuTrackNames").start();
     }
 
@@ -257,6 +279,7 @@ public final class OfflinePlayerActivity extends Activity {
     }
     @Override protected void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out);
+        out.putBoolean("expanded",expanded);
         out.putLong("position",player==null?position:player.getCurrentPosition());
         out.putBoolean("playing",player==null?playing:player.getPlayWhenReady());
         out.putString("audio",chosenAudio);out.putString("text",chosenText);

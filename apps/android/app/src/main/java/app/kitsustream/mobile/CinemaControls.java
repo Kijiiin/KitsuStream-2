@@ -19,7 +19,7 @@ final class CinemaControls extends FrameLayout {
     }
     static final int ACCENT=0xffe5ccff, INK=0xff27163a, PANEL=0xff20192d;
     private final FrameLayout chrome;
-    private final LinearLayout foot;
+    private Button fullscreenButton;
     Button watched,next;
     private final Button play;
     private final TextView elapsed,total;
@@ -58,7 +58,7 @@ final class CinemaControls extends FrameLayout {
         LinearLayout.LayoutParams middle=new LinearLayout.LayoutParams(dp(62),dp(62));
         middle.setMargins(dp(14),0,dp(14),0);center.addView(play,middle);
         center.addView(button("+10","Avanti di 10 secondi",()->seek(position+10),false),dp(52),dp(50));
-        foot=column();foot.setPadding(dp(14),dp(8),dp(14),dp(6));foot.setBackground(fade(false));
+        LinearLayout foot=column();foot.setPadding(dp(14),dp(8),dp(14),dp(6));foot.setBackground(fade(false));
         chrome.addView(foot,new LayoutParams(-1,-2,Gravity.BOTTOM));
         LinearLayout times=row();elapsed=text("0:00",12);total=text("0:00",12);times.addView(elapsed);
         bar=new SeekBar(activity);bar.setContentDescription("Posizione nel video");bar.setMax(10000);
@@ -73,13 +73,21 @@ final class CinemaControls extends FrameLayout {
         });
         LinearLayout buttons=row();buttons.setGravity(Gravity.END);foot.addView(buttons);
         buttons.addView(button("Audio e sottotitoli","Audio e sottotitoli",actions::tracks,false),-2,dp(44));
-        if(fullscreen!=null)buttons.addView(button("⛶","Schermo intero",fullscreen,false),dp(48),dp(44));
+        if(fullscreen!=null){
+            fullscreenButton=button("⛶","Schermo intero",fullscreen,false);
+            buttons.addView(fullscreenButton,dp(48),dp(44));
+        }
     }
-    void offlineActions(Runnable mark,Runnable advance){
-        LinearLayout row=row();row.setGravity(Gravity.END);
+    void fullscreenLabel(boolean expanded){fullscreenButton.setContentDescription(expanded?"Esci da schermo intero":"Schermo intero");}
+    LinearLayout offlineActions(Runnable mark,Runnable advance){
+        LinearLayout row=row();row.setBackgroundColor(PlayerControls.BACKGROUND);
+        row.setPadding(dp(10),dp(6),dp(10),dp(8));
         watched=button("Segna come visto","Segna come visto",mark,false);
         next=button("Prossimo episodio","Prossimo episodio",advance,false);
-        next.setVisibility(GONE);row.addView(watched,-2,dp(44));row.addView(next,-2,dp(44));foot.addView(row);
+        next.setVisibility(GONE);
+        row.addView(watched,new LinearLayout.LayoutParams(0,dp(52),1));
+        LinearLayout.LayoutParams nextSize=new LinearLayout.LayoutParams(0,dp(52),1.15f);
+        nextSize.setMarginStart(dp(6));row.addView(next,nextSize);return row;
     }
     private boolean chromeVisible(){return chrome.getVisibility()==VISIBLE;}
     private LinearLayout row(){LinearLayout r=new LinearLayout(getContext());r.setGravity(Gravity.CENTER_VERTICAL);return r;}
