@@ -8,3 +8,14 @@ next-env.d.ts
 !.env.example
 npm-debug.log*
 .DS_Store
+
+# Build delle app
+/apps/windows/dist/
+/apps/android/.gradle/
+/apps/android/build/
+/apps/android/app/build/
+/apps/android/local.properties
+/apps/android-tv/.gradle/
+/apps/android-tv/build/
+/apps/android-tv/app/build/
+/apps/android-tv/local.properties
