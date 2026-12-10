@@ -19,7 +19,19 @@ import java.util.*;
 
 public final class OfflinePlayerActivity extends Activity {
     private JSONObject target;
-    private String owner, watchedKey;
+    private String owner, watchedKey, resumeIdentity, resumeUri;
+    private OfflineResume resume;
+    private long nextCheckpoint;
+    private boolean suppressCheckpoint;
+    private void savePoint(){
+        if(player!=null && !suppressCheckpoint && player.getPlaybackState()==Player.STATE_READY){
+            resume.save(resumeIdentity,resumeUri,player.getCurrentPosition());
+        }
+    }
+    private void clearPoint(){
+        suppressCheckpoint=true;
+        resume.save(resumeIdentity,resumeUri,0);
+    }
     private DownloadsActivity.Entry following;
     static android.content.Intent intent(android.content.Context c,DownloadsActivity.Entry item){
         android.content.Intent intent=new android.content.Intent(c,OfflinePlayerActivity.class).setData(item.uri)
@@ -37,6 +49,9 @@ public final class OfflinePlayerActivity extends Activity {
         }catch(Exception ignored){}
         owner=watched().getString("owner","");
         String identity=target==null?null:LocalDownloads.key(target);
+        resumeIdentity=identity;
+        resumeUri=file.toString();
+        resume=new OfflineResume(this,owner);
         watchedKey="seen:"+owner+":"+(identity==null?file.toString():identity);
         actionBar=cinema.offlineActions(this::confirmWatched,this::openFollowing);
         layout.addView(actionBar,0,new LinearLayout.LayoutParams(-1,-2));
@@ -95,7 +110,7 @@ public final class OfflinePlayerActivity extends Activity {
                         String request=UUID.randomUUID().toString();
                         edit.putString("queue:"+request,PlaybackData.object("requestId",request,"owner",owner,"target",target).toString());
                     }
-                    edit.apply();refreshWatched();
+                    edit.apply();clearPoint();refreshWatched();
                 }).show();
     }
     private boolean expanded;
@@ -122,6 +137,8 @@ public final class OfflinePlayerActivity extends Activity {
     private final Runnable refresh=new Runnable(){public void run(){
         if(player==null)return;
         cinema.update(player.getCurrentPosition()/1000.0,Math.max(0,player.getDuration())/1000.0,player.isPlaying());
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(player.isPlaying() && now>=nextCheckpoint){savePoint();nextCheckpoint=now+5000;}
         timer.postDelayed(this,450);
     }};
     private long position;
@@ -158,7 +175,7 @@ public final class OfflinePlayerActivity extends Activity {
         root.addView(surface,new FrameLayout.LayoutParams(-1,-1));
         surface.setUseController(false);
         cinema=new CinemaControls(this,getIntent().getStringExtra("title"),"",new CinemaControls.Actions(){
-            public void toggle(){if(player!=null){if(player.getPlayWhenReady())player.pause();else{if(player.getPlaybackState()==Player.STATE_ENDED)player.seekTo(0);player.play();}}}
+            public void toggle(){if(player!=null){if(player.getPlayWhenReady())player.pause();else{if(player.getPlaybackState()==Player.STATE_ENDED){suppressCheckpoint=false;player.seekTo(0);}player.play();}}}
             public void seek(double seconds){if(player!=null)player.seekTo((long)(seconds*1000));}
             public void tracks(){
                 String[] choices={"Audio","Sottotitoli"};
@@ -172,6 +189,8 @@ public final class OfflinePlayerActivity extends Activity {
         },null,()->fullscreen(!expanded));
         root.addView(cinema,new FrameLayout.LayoutParams(-1,-1));
         setupActions(file);
+        if(state==null)position=resume.read(resumeIdentity,resumeUri);
+        else suppressCheckpoint=state.getBoolean("suppressCheckpoint");
         fullscreen(state!=null && state.getBoolean("expanded"));
         new Thread(()->readNames(file),"KitsuTrackNames").start();
     }
@@ -205,7 +224,13 @@ public final class OfflinePlayerActivity extends Activity {
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true);
         surface.setPlayer(player);
         player.addListener(new Player.Listener(){
-            @Override public void onIsPlayingChanged(boolean active){surface.setKeepScreenOn(active);}
+            @Override public void onIsPlayingChanged(boolean active){
+                surface.setKeepScreenOn(active);
+                if(!active)savePoint();
+            }
+            @Override public void onPlaybackStateChanged(int state){
+                if(state==Player.STATE_ENDED){clearPoint();}
+            }
             @Override public void onTracksChanged(Tracks tracks){
 
 
@@ -279,16 +304,19 @@ public final class OfflinePlayerActivity extends Activity {
     }
     @Override protected void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out);
+        out.putBoolean("suppressCheckpoint",suppressCheckpoint);
         out.putBoolean("expanded",expanded);
         out.putLong("position",player==null?position:player.getCurrentPosition());
         out.putBoolean("playing",player==null?playing:player.getPlayWhenReady());
         out.putString("audio",chosenAudio);out.putString("text",chosenText);
     }
+    @Override protected void onPause(){savePoint();super.onPause();}
     @Override protected void onStop(){
         timer.removeCallbacks(refresh);
         if(picker!=null){picker.dismiss();picker=null;}
         if(player!=null){
-            position=player.getCurrentPosition();playing=player.getPlayWhenReady();
+            savePoint();
+            position=player.getPlaybackState()==Player.STATE_ENDED?0:player.getCurrentPosition();playing=player.getPlayWhenReady();
             surface.setPlayer(null);player.release();player=null;
         }
         super.onStop();

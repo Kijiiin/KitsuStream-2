@@ -140,6 +140,16 @@ public final class DownloadsActivity extends Activity {
     private static int episodeCount(List<Entry> list){
         Set<String> distinct=new HashSet<>();for(Entry e:list)distinct.add(e.season+"/"+e.episode);return distinct.size();
     }
+    private long savedPoint(Entry item){
+        String key=catalog.key(item);
+        String identity=OfflineCatalog.known(key)?key+(item.episode>0?"/"+item.season+"/"+item.episode:""):null;
+        String owner=getSharedPreferences("offline-watched",0).getString("owner","");
+        return new OfflineResume(this,owner).read(identity,item.uri.toString());
+    }
+    private String playbackLabel(List<Entry> copies){
+        for(Entry item:copies){long point=savedPoint(item);if(point>0)return OfflineResume.label(point);}
+        return "Guarda offline";
+    }
     private void detail(List<Entry> files){
         Entry first=files.get(0);String key=selected;boolean tv=OfflineCatalog.kind(first).equals("tv");
         org.json.JSONObject data=catalog.cached(key);String title=name(data,first.series);
@@ -152,7 +162,7 @@ public final class DownloadsActivity extends Activity {
         org.json.JSONArray genres=data.optJSONArray("genres");if(genres!=null && genres.length()>0)meta.add(genres.optJSONObject(0).optString("name"));
         if(!meta.isEmpty())info.addView(text(android.text.TextUtils.join(" · ",meta),14,false));
         if(!tv){
-            Button play=button(body,"▶  Guarda offline",v->playCopies(files));
+            Button play=button(body,"▶  "+playbackLabel(files),v->playCopies(files));
             play.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xffe5ccff));play.setTextColor(0xff27163a);
             String overview=data.optString("overview");if(!overview.isEmpty())body.addView(text(overview,15,false));
         }else{
@@ -181,8 +191,10 @@ public final class DownloadsActivity extends Activity {
                 if(collapsed.contains(section))continue;
                 for(Map.Entry<Integer,List<Entry>> episode:s.getValue().entrySet()){
                     String n=catalog.episodeName(key,season,episode.getKey());String desc="E"+String.format(Locale.ROOT,"%02d",episode.getKey())+(n.isEmpty()?"":"  ·  "+n);
-                    Button b=button(body,"▶   "+desc,v->playCopies(episode.getValue()));b.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);
-                    b.setContentDescription("Guarda offline "+desc);
+                    String action=playbackLabel(episode.getValue());
+                    String row=action.equals("Guarda offline")?desc:desc+"\n"+action;
+                    Button b=button(body,"▶   "+row,v->playCopies(episode.getValue()));b.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);
+                    b.setContentDescription(action+" · "+desc);
                 }
             }
         }
@@ -205,7 +217,7 @@ public final class DownloadsActivity extends Activity {
     }
     private void playCopies(List<Entry> copies){
         if(copies.size()==1){play(copies.get(0));return;}
-        String[] names=new String[copies.size()];for(int i=0;i<names.length;i++)names[i]="Copia "+(i+1)+" · "+copies.get(i).uri.getLastPathSegment();
+        String[] names=new String[copies.size()];for(int i=0;i<names.length;i++)names[i]="Copia "+(i+1)+" · "+copies.get(i).uri.getLastPathSegment()+" · "+OfflineResume.label(savedPoint(copies.get(i)));
         new AlertDialog.Builder(this).setTitle("Quale copia vuoi guardare?").setItems(names,(d,i)->play(copies.get(i))).show();
     }
     private void play(Entry e){
