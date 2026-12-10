@@ -27,8 +27,59 @@
     previousPause = video.paused;
   }
 
+  function trackControls(video) {
+    // Prefer the provider's public player API when it manages the HLS renditions.
+    const jwRoot=video.closest(".jwplayer");
+    const jw=jwRoot && typeof window.jwplayer==="function" && window.jwplayer(jwRoot.id);
+    if(jw && typeof jw.getAudioTracks==="function" && typeof jw.getCaptionsList==="function"){
+      return {
+        audio:jw.getAudioTracks(), subtitles:jw.getCaptionsList(),
+        audioIndex:jw.getCurrentAudioTrack(),subIndex:jw.getCurrentCaptions(),
+        audioAt:i=>jw.setCurrentAudioTrack(i),subAt:i=>jw.setCurrentCaptions(i)
+      };
+    }
+    const vjsRoot=video.closest(".video-js");
+    const api=vjsRoot && window.videojs?.getPlayer?.(vjsRoot.id);
+    const audio=Array.from(api?.audioTracks?.() || video.audioTracks || []);
+    const text=Array.from(api?.textTracks?.() || video.textTracks || []).filter(t=>["subtitles","captions"].includes(t.kind));
+    return {audio,subtitles:text.length?[{label:"Disattivati"},...text]:[],
+      audioIndex:audio.findIndex(t=>t.enabled),subIndex:text.findIndex(t=>t.mode==="showing")+1,
+      audioAt:i=>{audio.forEach((t,n)=>{t.enabled=n===i})},
+      subAt:i=>{text.forEach((t,n)=>{t.mode=n+1===i?"showing":"disabled"})}};
+  }
+  function cinema(command,value){
+    if(!selected)return;
+    const root=selected.closest(".jwplayer");
+    const jw=root && typeof window.jwplayer==="function" && window.jwplayer(root.id);
+    if(command==="controls"){
+      if(jw && typeof jw.setControls==="function")jw.setControls(Boolean(value));
+      else if(value===0 && selected.controls){selected.dataset.kitsuNativeControls="1";selected.controls=false}
+      else if(value===1 && selected.dataset.kitsuNativeControls){selected.controls=true;delete selected.dataset.kitsuNativeControls}
+      return;
+    }
+    if(command==="toggle"){
+      if(jw && typeof jw.play==="function"){
+        if(selected.paused)jw.play(true);else jw.pause(true);
+      }else if(selected.paused)selected.play().catch(()=>KitsuMedia.postMessage(JSON.stringify({frame,playBlocked:true})));
+      else selected.pause();
+    }else if(command==="position" && Number.isFinite(value)){
+      const time=Math.max(0,Math.min(selected.duration,value));
+      if(jw && typeof jw.seek==="function")jw.seek(time);else selected.currentTime=time;
+    }else{
+      let tracks;
+      try{tracks=trackControls(selected)}catch(_){tracks={audio:[],subtitles:[]}}
+      const labels=a=>Array.from(a || []).slice(0,80).map((t,i)=>String(t.label || t.name || t.language || "Traccia "+(i+1)).slice(0,80));
+      if(command==="tracks")KitsuMedia.postMessage(JSON.stringify({frame,cinemaTracks:true,audio:labels(tracks.audio),
+        subs:labels(tracks.subtitles),audioIndex:tracks.audioIndex,subIndex:tracks.subIndex}));
+      if(command==="audio" && Number.isInteger(value) && tracks.audio[value])tracks.audioAt(value);
+      if(command==="subs" && Number.isInteger(value) && tracks.subtitles[value])tracks.subAt(value);
+    }
+    report();
+  }
   KitsuMedia.onmessage = ({ data }) => {
-    const seek = Number(JSON.parse(data).seek);
+    const request=JSON.parse(data);
+    if(request.cinema){cinema(request.cinema,request.value);return}
+    const seek = Number(request.seek);
     if (!selected || !Number.isFinite(seek) || seek <= 0 || selected.currentTime > 12) return;
     for (let index = 0; index < selected.seekable.length; index++) {
       if (selected.seekable.start(index) <= seek && seek < selected.seekable.end(index)) {

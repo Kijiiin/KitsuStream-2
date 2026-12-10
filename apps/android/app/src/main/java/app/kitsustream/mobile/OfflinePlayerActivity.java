@@ -18,9 +18,94 @@ import org.json.*;
 import java.util.*;
 
 public final class OfflinePlayerActivity extends Activity {
+    private JSONObject target;
+    private String owner, watchedKey;
+    private DownloadsActivity.Entry following;
+    static android.content.Intent intent(android.content.Context c,DownloadsActivity.Entry item){
+        android.content.Intent intent=new android.content.Intent(c,OfflinePlayerActivity.class).setData(item.uri)
+                .putExtra("title",item.label).putExtra("series",item.series)
+                .putExtra("season",item.season).putExtra("episode",item.episode);
+        JSONObject data=item.target();
+        if(data!=null)intent.putExtra("target",data.toString());
+        return intent;
+    }
+    private android.content.SharedPreferences watched(){return getSharedPreferences("offline-watched",0);}
+    private void setupActions(Uri file){
+        try{
+            target=new JSONObject(getIntent().getStringExtra("target"));
+            if(!target.has("poster"))target.put("poster",JSONObject.NULL);
+        }catch(Exception ignored){}
+        owner=watched().getString("owner","");
+        String identity=target==null?null:LocalDownloads.key(target);
+        watchedKey="seen:"+owner+":"+(identity==null?file.toString():identity);
+        cinema.offlineActions(this::confirmWatched,this::openFollowing);
+        refreshWatched();
+        int season=target==null?getIntent().getIntExtra("season",-1):target.optInt("season",-1);
+        int ep=target==null?getIntent().getIntExtra("episode",-1):target.optInt("episode",-1);
+        if(season<0 || ep<1)return;
+        String series=target==null?getIntent().getStringExtra("series"):target.optString("title");
+        int id=target==null?0:target.optInt("tmdbId");
+        new Thread(()->{
+            Map<String,DownloadsActivity.Entry> all=new LinkedHashMap<>();
+            DownloadsActivity.scanFiles(this,getSharedPreferences("library-folders",0).getAll().keySet(),all);
+            int last=getSharedPreferences("offline-seasons",0).getInt(id+"/"+season,0);
+            int wantedSeason=last==ep?season+1:season,wantedEpisode=last==ep?1:ep+1;
+            for(DownloadsActivity.Entry item:all.values()){
+                JSONObject known=item.target();
+                boolean same=id>0 && known!=null?known.optInt("tmdbId")==id && "tv".equals(known.optString("kind")):
+                        series!=null && series.equalsIgnoreCase(item.series);
+                if(same && item.season==wantedSeason && item.episode==wantedEpisode && LocalDownloads.available(getContentResolver(),item.uri)){
+                    runOnUiThread(()->{
+                        if(isDestroyed() || isFinishing())return;
+                        following=item;cinema.next.setText("Prossimo episodio · S"+item.season+" E"+item.episode);
+                        cinema.next.setVisibility(View.VISIBLE);
+                    });break;
+                }
+            }
+        },"KitsuNextDownload").start();
+    }
+    private void openFollowing(){
+        if(following==null)return;
+        if(!LocalDownloads.available(getContentResolver(),following.uri)){
+            following=null;cinema.next.setVisibility(View.GONE);
+            Toast.makeText(this,"Il file non è più disponibile",Toast.LENGTH_SHORT).show();return;
+        }
+        android.content.Intent next=intent(this,following);
+        if(following.target()==null && target!=null){
+            try{
+                JSONObject data=new JSONObject(target.toString()).put("season",following.season).put("episode",following.episode);
+                next.putExtra("target",data.toString());
+            }catch(org.json.JSONException ignored){}
+        }
+        startActivity(next);finish();
+    }
+    private void refreshWatched(){
+        boolean seen=watched().getBoolean(watchedKey,false);
+        cinema.watched.setEnabled(!seen);cinema.watched.setText(seen?"✓ Segnato come visto":"Segna come visto");
+        cinema.watched.setContentDescription(cinema.watched.getText());
+    }
+    private void confirmWatched(){
+        boolean sync=target!=null && !owner.isEmpty() && owner.equals(watched().getString("owner",""));
+        picker=new AlertDialog.Builder(this).setTitle("Segnare come visto?")
+                .setMessage(sync?"La visione si sincronizzerà con il tuo account quando aprirai KitsuStream online.":"La visione verrà salvata su questo telefono.")
+                .setNegativeButton("Annulla",null).setPositiveButton("Segna come visto",(dialog,which)->{
+                    android.content.SharedPreferences.Editor edit=watched().edit().putBoolean(watchedKey,true);
+                    if(sync){
+                        String request=UUID.randomUUID().toString();
+                        edit.putString("queue:"+request,PlaybackData.object("requestId",request,"owner",owner,"target",target).toString());
+                    }
+                    edit.apply();refreshWatched();
+                }).show();
+    }
     private ExoPlayer player;
     private PlayerView surface;
-    private Button audio, subtitles;
+    private CinemaControls cinema;
+    private final android.os.Handler timer=new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable refresh=new Runnable(){public void run(){
+        if(player==null)return;
+        cinema.update(player.getCurrentPosition()/1000.0,Math.max(0,player.getDuration())/1000.0,player.isPlaying());
+        timer.postDelayed(this,450);
+    }};
     private long position;
     private boolean playing=true;
     private String chosenAudio, chosenText;
@@ -50,32 +135,24 @@ public final class OfflinePlayerActivity extends Activity {
         surface.setShowSubtitleButton(false);
         surface.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
         root.addView(surface,new FrameLayout.LayoutParams(-1,-1));
-        LinearLayout bar=new LinearLayout(this);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(0xe021192b);
-        root.addView(bar,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
-        Button back=button("‹",v->finish());
-        back.setContentDescription("Torna alla scheda");
-        bar.addView(back,dp(48),dp(48));
-        TextView title=new TextView(this);
-        title.setText(getIntent().getStringExtra("title"));title.setTextColor(Color.WHITE);
-        title.setMaxLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        bar.addView(title,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
-        audio=button("Audio",v->choose(C.TRACK_TYPE_AUDIO));
-        subtitles=button("Sottotitoli",v->choose(C.TRACK_TYPE_TEXT));
-        audio.setEnabled(false);subtitles.setEnabled(false);
-        bar.addView(audio);bar.addView(subtitles);
-        surface.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener)bar::setVisibility);
+        surface.setUseController(false);
+        cinema=new CinemaControls(this,getIntent().getStringExtra("title"),"",new CinemaControls.Actions(){
+            public void toggle(){if(player!=null){if(player.getPlayWhenReady())player.pause();else{if(player.getPlaybackState()==Player.STATE_ENDED)player.seekTo(0);player.play();}}}
+            public void seek(double seconds){if(player!=null)player.seekTo((long)(seconds*1000));}
+            public void tracks(){
+                String[] choices={"Audio","Sottotitoli"};
+                picker=new AlertDialog.Builder(OfflinePlayerActivity.this).setTitle("Audio e sottotitoli")
+                    .setItems(choices,(dialog,i)->{
+                        int type=i==0?C.TRACK_TYPE_AUDIO:C.TRACK_TYPE_TEXT;
+                        if(options(type).isEmpty())Toast.makeText(OfflinePlayerActivity.this,"Nessuna traccia nel file",Toast.LENGTH_SHORT).show();
+                        else choose(type);
+                    }).setNegativeButton("Chiudi",null).show();
+            }
+        },null,null);
+        root.addView(cinema,new FrameLayout.LayoutParams(-1,-1));
+        setupActions(file);
         new Thread(()->readNames(file),"KitsuTrackNames").start();
     }
-
-    private Button button(String text,View.OnClickListener action){
-        Button b=new Button(this,null,android.R.attr.borderlessButtonStyle);
-        b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(8),0,dp(8),0);
-        b.setText(text);b.setAllCaps(false);b.setTextSize(14);b.setOnClickListener(action);
-        return b;
-    }
-    private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
 
     // MP4 handler names preserve labels such as English [CC] and Chinese (Traditional).
     private void readNames(Uri file){
@@ -108,8 +185,8 @@ public final class OfflinePlayerActivity extends Activity {
         player.addListener(new Player.Listener(){
             @Override public void onIsPlayingChanged(boolean active){surface.setKeepScreenOn(active);}
             @Override public void onTracksChanged(Tracks tracks){
-                audio.setEnabled(!options(C.TRACK_TYPE_AUDIO).isEmpty());
-                subtitles.setEnabled(!options(C.TRACK_TYPE_TEXT).isEmpty());
+
+
                 if(restoreChoices && !tracks.getGroups().isEmpty()){
                     restoreChoices=false;
                     restore(C.TRACK_TYPE_AUDIO,chosenAudio);
@@ -123,7 +200,7 @@ public final class OfflinePlayerActivity extends Activity {
             }
         });
         player.setMediaItem(new MediaItem.Builder().setUri(getIntent().getData()).setMimeType(MimeTypes.VIDEO_MP4).build());
-        player.seekTo(position);player.setPlayWhenReady(playing);player.prepare();
+        player.seekTo(position);player.setPlayWhenReady(playing);player.prepare();timer.post(refresh);
     }
     private static final class Choice{
         final Tracks.Group group; final int index; final String label,key;
@@ -185,6 +262,7 @@ public final class OfflinePlayerActivity extends Activity {
         out.putString("audio",chosenAudio);out.putString("text",chosenText);
     }
     @Override protected void onStop(){
+        timer.removeCallbacks(refresh);
         if(picker!=null){picker.dismiss();picker=null;}
         if(player!=null){
             position=player.getCurrentPosition();playing=player.getPlayWhenReady();

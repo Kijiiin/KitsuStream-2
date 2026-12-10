@@ -69,6 +69,11 @@ public final class MainActivity extends Activity {
         final WebView player;
         final Tracking tracking;
         final long startAt;
+        CinemaControls cinema;
+        JavaScriptReplyProxy mediaChannel;
+        boolean providerMode,expanded;
+        android.widget.Button restoreCinema;
+        FrameLayout stage;
         final PipPlayback pip = new PipPlayback();
         boolean resumeReady;
         String frame;
@@ -102,7 +107,7 @@ public final class MainActivity extends Activity {
         root = new FrameLayout(this);
         root.setBackgroundColor(PlayerControls.BACKGROUND);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
-            if (pipChromeHidden || fullscreenView != null) {
+            if (pipChromeHidden || fullscreenView != null || (session!=null && session.expanded)) {
                 root.setPadding(0, 0, 0, 0);
             } else if (Build.VERSION.SDK_INT >= 30) {
                 Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
@@ -280,6 +285,7 @@ public final class MainActivity extends Activity {
                         try {
                             JSONObject state=LocalDownloads.status(this,lookup);
                             ui.post(()->sendDownloadResult(reply,queryId,state,null));
+                            if("tv".equals(lookup.optString("kind")))EpisodeService.cacheSeasonLengths(this,lookup.optInt("tmdbId"));
                         } catch(Exception e){ui.post(()->sendDownloadResult(reply,queryId,null,"Impossibile leggere i download."));}
                     });
                     return;
@@ -293,7 +299,7 @@ public final class MainActivity extends Activity {
                     openPlayer(url, Tracking.parse(options.optJSONObject("tracking")), Math.max(0, options.optLong("startAt")), true);
                     break;
                 case "read":
-                    value = outbox.read(args.getString(0));
+                    value = outbox.read(args.getString(0));flushOffline();
                     break;
                 case "ack":
                     outbox.acknowledge(args.getString(0), args.getString(1), args.getString(2));
@@ -301,11 +307,12 @@ public final class MainActivity extends Activity {
                 case "finishOwner":
                     String owner = args.isNull(0) ? null : args.optString(0);
                     completionOwner = owner != null && !owner.isEmpty() && owner.length() <= 128 ? owner : null;
-                    refreshControls();
+                    offlineState().edit().putString("owner",completionOwner).apply();
+                    flushOffline();refreshControls();
                     if (!canFinish(session) && controls != null) controls.hidePrompt();
                     break;
                 case "finishResult":
-                    finishResult(args.getString(0), args.getJSONObject(1));
+                    if(!offlineResult(args.getString(0),args.getJSONObject(1)))finishResult(args.getString(0), args.getJSONObject(1));
                     break;
                 default:
                     throw new IllegalArgumentException("Richiesta KitsuStream non valida.");
@@ -329,6 +336,7 @@ public final class MainActivity extends Activity {
         // Route new-window requests to WebChromeClient, whose default denies them.
         // WebView otherwise treats them as navigation in the current player.
         player.getSettings().setSupportMultipleWindows(true);
+        player.getSettings().setMediaPlaybackRequiresUserGesture(false);
         Session current = new Session(player, tracking, startAt);
         session = current;
         allowOnlyHttps(player, false, playbackLink ? new PlayerNavigation(url) : null);
@@ -361,13 +369,29 @@ public final class MainActivity extends Activity {
             WebViewCompat.addDocumentStartJavaScript(player, mediaScript, Collections.singleton("*"));
         }
 
-        controls = new PlayerControls(this, root, this::closePlayer, this::openConfirm, this::advance);
+        controls = new PlayerControls(this, root, this::openConfirm, this::advance);
 
         playerPanel = new LinearLayout(this);
         playerPanel.setOrientation(LinearLayout.VERTICAL);
         playerPanel.setBackgroundColor(PlayerControls.BACKGROUND);
         playerPanel.addView(controls.toolbar, new LinearLayout.LayoutParams(-1, -2));
-        playerPanel.addView(player, new LinearLayout.LayoutParams(-1, 0, 1));
+        current.stage=new FrameLayout(this);
+        playerPanel.addView(current.stage,new LinearLayout.LayoutParams(-1,0,1));
+        current.stage.addView(player,fill());
+        current.cinema=new CinemaControls(this,tracking==null?"":tracking.target.optString("title"),
+                tracking!=null && tracking.isEpisode()?"Stagione "+tracking.season+" · Episodio "+tracking.episode:"",
+                new CinemaControls.Actions(){
+                    public void toggle(){cinemaCommand(current,"toggle",0);}
+                    public void seek(double s){cinemaCommand(current,"position",s);}
+                    public void tracks(){cinemaCommand(current,"tracks",0);}
+                },null,()->expandCinema(current,!current.expanded));
+        current.stage.addView(current.cinema,fill());
+        current.cinema.setVisibility(View.GONE);
+        current.restoreCinema=new android.widget.Button(this);
+        current.restoreCinema.setText("Torna a Cinema");current.restoreCinema.setAllCaps(false);
+        current.restoreCinema.setOnClickListener(v->{current.providerMode=false;cinemaCommand(current,"controls",0);current.restoreCinema.setVisibility(View.GONE);
+            current.cinema.setVisibility(View.VISIBLE);current.cinema.showControls(true);});
+        controls.toolbar.addView(current.restoreCinema);current.restoreCinema.setVisibility(View.GONE);
         root.addView(playerPanel, fill());
         player.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
             if (session == current) updatePictureInPictureParams();
@@ -414,7 +438,7 @@ public final class MainActivity extends Activity {
                     if(isFinishing() || isDestroyed())return;
                     java.util.function.IntConsumer play=index->{
                         android.content.Intent intent=new android.content.Intent(this,OfflinePlayerActivity.class);
-                        intent.setData(copies.get(index)).putExtra("title",label);
+                        intent.setData(copies.get(index)).putExtra("title",label).putExtra("target",request.toString());
                         startActivity(intent);
                     };
                     if(copies.size()==1)play.accept(0);
@@ -539,13 +563,48 @@ public final class MainActivity extends Activity {
         } catch (RuntimeException ignored) { }
         downloadReply = null;
     }
+    private void expandCinema(Session c,boolean expand){
+        c.expanded=expand;controls.toolbar.setVisibility(expand?View.GONE:View.VISIBLE);setFullscreen(expand);
+    }
+    private void cinemaCommand(Session c,String command,double value){
+
+        if(c==session && c.mediaChannel!=null)c.mediaChannel.postMessage(object("cinema",command,"value",value).toString());
+    }
+    private void streamTracks(Session c,JSONObject data){
+        JSONArray audio=data.optJSONArray("audio"),subs=data.optJSONArray("subs");
+        java.util.ArrayList<String> items=new java.util.ArrayList<>();
+        java.util.ArrayList<Runnable> actions=new java.util.ArrayList<>();
+        if(audio!=null && audio.length()>0){items.add("Audio");actions.add(()->trackChoices(c,"audio",audio,data.optInt("audioIndex",-1)));}
+        if(subs!=null && subs.length()>0){items.add("Sottotitoli");actions.add(()->trackChoices(c,"subs",subs,data.optInt("subIndex",-1)));}
+        items.add("Comandi del player originale");actions.add(()->{expandCinema(c,false);c.providerMode=true;cinemaCommand(c,"controls",1);
+            c.cinema.setVisibility(View.GONE);c.restoreCinema.setVisibility(View.VISIBLE);});
+        new android.app.AlertDialog.Builder(this).setTitle("Audio e sottotitoli").setItems(items.toArray(new String[0]),
+            (dialog,index)->actions.get(index).run()).setNegativeButton("Chiudi",null).show();
+    }
+    private void trackChoices(Session c,String kind,JSONArray entries,int checked){
+        String[] labels=new String[entries.length()];
+        for(int i=0;i<labels.length;i++)labels[i]=entries.optString(i);
+        new android.app.AlertDialog.Builder(this).setTitle(kind.equals("audio")?"Audio":"Sottotitoli")
+            .setSingleChoiceItems(labels,checked,(dialog,i)->{cinemaCommand(c,kind,i);dialog.dismiss();})
+            .setNegativeButton("Chiudi",null).show();
+    }
     private void sample(Session current, String message, JavaScriptReplyProxy reply) {
-        if (message == null || message.length() > 1000) return;
+        if (message == null || message.length() > 12000) return;
         try {
             JSONObject sample = new JSONObject(message);
             String frame = sample.getString("frame");
             if (frame.isEmpty() || frame.length() > 80) return;
+            if(sample.optBoolean("playBlocked") && frame.equals(current.frame)){
+                expandCinema(current,false);current.providerMode=true;cinemaCommand(current,"controls",1);
+                current.cinema.setVisibility(View.GONE);current.restoreCinema.setVisibility(View.VISIBLE);
+                Toast.makeText(this,"Avvia il video, poi tocca Torna a Cinema",Toast.LENGTH_LONG).show();return;
+            }
+            if(sample.optBoolean("cinemaTracks")){
+                if(frame.equals(current.frame) && current.mediaChannel!=null)streamTracks(current,sample);
+                return;
+            }
             if (sample.optBoolean("inactive")) {
+                if(frame.equals(current.frame)){current.mediaChannel=null;current.cinema.setVisibility(View.GONE);}
                 if (current.pip.clear(frame)) updatePictureInPictureParams();
                 return;
             }
@@ -561,6 +620,12 @@ public final class MainActivity extends Activity {
             if (current.frame != null && !current.frame.equals(frame) && time - current.lastSeen < 2500 &&
                     duration <= current.duration) return;
             current.frame = frame;
+            current.mediaChannel=reply;
+            if(!pipChromeHidden && !current.providerMode && current.cinema!=null){
+                if(current.cinema.getVisibility()!=View.VISIBLE)cinemaCommand(current,"controls",0);
+                current.cinema.setVisibility(View.VISIBLE);
+                current.cinema.update(seconds,duration,!sample.optBoolean("paused"));
+            }
             current.duration = duration;
             current.lastSeen = time;
             if (!current.resumeReady) {
@@ -630,6 +695,26 @@ public final class MainActivity extends Activity {
         }, 15000);
     }
 
+    private android.content.SharedPreferences offlineState(){return getSharedPreferences("offline-watched",0);}
+    private String pendingOffline;
+    private long retryOfflineAt;
+    private void flushOffline(){
+        if(homeChannel==null || completionOwner==null || SystemClock.elapsedRealtime()<retryOfflineAt)return;
+        for(java.util.Map.Entry<String,?> item:offlineState().getAll().entrySet()){
+            if(!item.getKey().startsWith("queue:"))continue;
+            try{
+                JSONObject event=new JSONObject((String)item.getValue());
+                if(!completionOwner.equals(event.optString("owner")))continue;
+                pendingOffline=item.getKey();retryOfflineAt=SystemClock.elapsedRealtime()+60000;
+                emit("finish",event);return;
+            }catch(org.json.JSONException ignored){}
+        }
+    }
+    private boolean offlineResult(String id,JSONObject result){
+        if(!("queue:"+id).equals(pendingOffline))return false;
+        if(result.optBoolean("ok")){offlineState().edit().remove(pendingOffline).apply();retryOfflineAt=0;}
+        pendingOffline=null;flushOffline();return true;
+    }
     private void finishResult(String id, JSONObject result) {
         Session current = session;
         if (!canFinish(current) || !id.equals(current.requestId)) return;
@@ -687,7 +772,8 @@ public final class MainActivity extends Activity {
         exitFullscreen();
         controls.hidePrompt();
         root.removeView(playerPanel);
-        playerPanel.removeView(current.player);
+        current.stage.removeView(current.player);
+        if(current.expanded)setFullscreen(false);
         session = null;
         controls = null;
         setPipChromeHidden(false);
@@ -757,9 +843,10 @@ public final class MainActivity extends Activity {
     private void setPipChromeHidden(boolean hidden) {
         if (pipChromeHidden == hidden) return;
         pipChromeHidden = hidden;
+        if(session!=null && session.cinema!=null && hidden)session.cinema.setVisibility(View.GONE);
         if (home != null) home.setVisibility(hidden ? View.INVISIBLE : View.VISIBLE);
         if (controls != null) {
-            controls.toolbar.setVisibility(hidden || fullscreenView != null ? View.GONE : View.VISIBLE);
+            controls.toolbar.setVisibility(hidden || fullscreenView != null || (session!=null && session.expanded) ? View.GONE : View.VISIBLE);
             if (hidden) controls.hidePrompt();
             else if (session != null && session.prompt != null) showPrompt(session.prompt);
         }
@@ -785,6 +872,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (fullscreenView != null) exitFullscreen();
+        else if(session!=null && session.expanded)expandCinema(session,false);
         else if (session != null) closePlayer();
         else if (home.canGoBack()) home.goBack();
         else super.onBackPressed();

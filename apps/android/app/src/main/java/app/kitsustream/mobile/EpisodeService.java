@@ -17,6 +17,20 @@ final class EpisodeService {
     static final String HOME = BuildConfig.KITSU_SITE_URL;
     private EpisodeService() {}
 
+    static void cacheSeasonLengths(android.content.Context context,int id){
+        android.content.SharedPreferences prefs=context.getSharedPreferences("offline-seasons",0);
+        if(id<=0 || System.currentTimeMillis()-prefs.getLong("updated:"+id,0)<86400000L)return;
+        try{
+            JSONArray seasons=fetch(HOME+"/api/tmdb/tv/"+id).getJSONArray("seasons");
+            android.content.SharedPreferences.Editor edit=prefs.edit();
+            for(int i=0;i<seasons.length();i++){
+                JSONObject season=seasons.getJSONObject(i);
+                edit.putInt(id+"/"+season.getInt("season_number"),season.getInt("episode_count"));
+            }
+            edit.putLong("updated:"+id,System.currentTimeMillis()).apply();
+        }catch(Exception unavailable){}
+    }
+
     static Next next(Tracking tracking) {
         try {
             JSONObject details = fetch(HOME + "/api/tmdb/tv/" + tracking.id);

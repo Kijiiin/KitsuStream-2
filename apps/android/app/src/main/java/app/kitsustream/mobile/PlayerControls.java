@@ -29,15 +29,14 @@ final class PlayerControls {
     final Button next;
     private LinearLayout popup;
 
-    PlayerControls(Context context, FrameLayout root, Runnable back, Runnable confirm, Runnable advance) {
+    PlayerControls(Context context, FrameLayout root, Runnable confirm, Runnable advance) {
         this.context = context;
         this.root = root;
         toolbar = new LinearLayout(context);
         toolbar.setOrientation(LinearLayout.VERTICAL);
         toolbar.setBackgroundColor(BACKGROUND);
         toolbar.setPadding(dp(10), dp(6), dp(10), dp(8));
-        Button backButton = button("‹  Torna a KitsuStream", false, back);
-        toolbar.addView(backButton, new LinearLayout.LayoutParams(-1, dp(44)));
+
 
         LinearLayout row = row();
         mark = button("Segna come visto", false, confirm);

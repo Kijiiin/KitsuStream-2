@@ -27,19 +27,31 @@ public final class DownloadsActivity extends Activity {
     private Future<?> scan;
     private int generation;
 
-    private static final class Entry {
+    static final class Entry {
         final Uri uri;
-        final String label;
+        final String label,identity,series;
+        final int season,episode;
         Entry(Uri uri, String name, String identity) {
-            this.uri = uri;
+            this.uri = uri;this.identity=identity;
             String title = name.replaceFirst("(?i)\\.mp4$", "");
             Matcher ep = EPISODE.matcher(title);
-            if (ep.matches()) {
+            boolean numbered=ep.matches();
+            String[] fields=identity.split("/");
+            season=fields.length==4?number(fields[2]):numbered?number(ep.group(2)):-1;
+            episode=fields.length==4?number(fields[3]):numbered?number(ep.group(3)):-1;
+            series=numbered?ep.group(1).trim():title;
+            if (numbered) {
                 label = ep.group(1) + " · S" + ep.group(2) + " E" + ep.group(3);
             } else if (identity.startsWith("tv/") && identity.split("/").length == 4) {
                 String[] parts = identity.split("/");
                 label = title + " · S" + parts[2] + " E" + parts[3];
             } else label = title;
+        }
+        private static int number(String value){try{return Integer.parseInt(value);}catch(NumberFormatException e){return -1;}}
+        org.json.JSONObject target(){
+            String[] fields=identity.split("/");
+            if(fields.length<2 || number(fields[1])<=0)return null;
+            return PlaybackData.object("kind",fields[0],"tmdbId",number(fields[1]),"title",series,"season",season,"episode",episode);
         }
         public String toString() { return label; }
     }
@@ -76,7 +88,7 @@ public final class DownloadsActivity extends Activity {
             if(!LocalDownloads.available(this.getContentResolver(),item.uri)){
                 Toast.makeText(this,"File non disponibile",Toast.LENGTH_SHORT).show(); refresh(); return;
             }
-            startActivity(new Intent(this,OfflinePlayerActivity.class).setData(item.uri).putExtra("title",item.label));
+            startActivity(OfflinePlayerActivity.intent(this,item));
         });
     }
     private void pick() {
@@ -115,28 +127,7 @@ public final class DownloadsActivity extends Activity {
         status.setText("Ricerca dei file sul telefono…");
         scan = worker.submit(()->{
             Map<String,Entry> found = new LinkedHashMap<>();
-            Map<String,?> records = getSharedPreferences("offline-files-v1",MODE_PRIVATE).getAll();
-            for(Map.Entry<String,?> record:records.entrySet()){
-                if(Thread.currentThread().isInterrupted())return;
-                if(!record.getKey().startsWith("uri:"))continue;
-                Uri uri=Uri.parse(record.getKey().substring(4));
-                try(Cursor c=getContentResolver().query(uri,new String[]{"_display_name","_size"},null,null,null)){
-                    if(c!=null && c.moveToFirst() && (c.isNull(1)||c.getLong(1)!=0))add(found,uri,c.getString(0),String.valueOf(record.getValue()));
-                }catch(RuntimeException ignored){}
-            }
-            // Older versions could create unindexed app-owned MP4s in public Downloads.
-            if(android.os.Build.VERSION.SDK_INT>=30){
-                Uri base=android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;
-                try(Cursor c=getContentResolver().query(base,new String[]{"_id","_display_name"},
-                        "owner_package_name=? AND is_pending=0 AND _size>0",new String[]{getPackageName()},null)){
-                    while(c!=null && c.moveToNext())add(found,android.content.ContentUris.withAppendedId(base,c.getLong(0)),c.getString(1),"");
-                }catch(RuntimeException ignored){}
-            }
-            boolean partial=false;
-            for(String tree:trees){
-                if(Thread.currentThread().isInterrupted())return;
-                partial |= !walk(Uri.parse(tree),found);
-            }
+            boolean partial=scanFiles(this,trees,found);
             ArrayList<Entry> sorted=new ArrayList<>(found.values());
             sorted.sort(Comparator.comparing(e->e.label,String.CASE_INSENSITIVE_ORDER));
             final boolean missing=partial;
@@ -148,7 +139,32 @@ public final class DownloadsActivity extends Activity {
             });
         });
     }
-    private boolean walk(Uri tree, Map<String,Entry> found){
+    static boolean scanFiles(android.content.Context context,Set<String> trees,Map<String,Entry> found){
+            Map<String,?> records = context.getSharedPreferences("offline-files-v1",0).getAll();
+            for(Map.Entry<String,?> record:records.entrySet()){
+                if(Thread.currentThread().isInterrupted())return false;
+                if(!record.getKey().startsWith("uri:"))continue;
+                Uri uri=Uri.parse(record.getKey().substring(4));
+                try(Cursor c=context.getContentResolver().query(uri,new String[]{"_display_name","_size"},null,null,null)){
+                    if(c!=null && c.moveToFirst() && (c.isNull(1)||c.getLong(1)!=0))add(context,found,uri,c.getString(0),String.valueOf(record.getValue()));
+                }catch(RuntimeException ignored){}
+            }
+            // Older versions could create unindexed app-owned MP4s in public Downloads.
+            if(android.os.Build.VERSION.SDK_INT>=30){
+                Uri base=android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+                try(Cursor c=context.getContentResolver().query(base,new String[]{"_id","_display_name"},
+                        "owner_package_name=? AND is_pending=0 AND _size>0",new String[]{context.getPackageName()},null)){
+                    while(c!=null && c.moveToNext())add(context,found,android.content.ContentUris.withAppendedId(base,c.getLong(0)),c.getString(1),"");
+                }catch(RuntimeException ignored){}
+            }
+            boolean partial=false;
+            for(String tree:trees){
+                if(Thread.currentThread().isInterrupted())return false;
+                partial |= !walk(context,Uri.parse(tree),found);
+            }
+        return partial;
+    }
+    private static boolean walk(android.content.Context context,Uri tree, Map<String,Entry> found){
         ArrayDeque<String> pending=new ArrayDeque<>();
         Set<String> visited=new HashSet<>();
         pending.add(DocumentsContract.getTreeDocumentId(tree));
@@ -157,24 +173,24 @@ public final class DownloadsActivity extends Activity {
             String id=pending.removeFirst();
             if(!visited.add(id))continue;
             Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,id);
-            try(Cursor c=getContentResolver().query(children,new String[]{Document.COLUMN_DOCUMENT_ID,Document.COLUMN_DISPLAY_NAME,
+            try(Cursor c=context.getContentResolver().query(children,new String[]{Document.COLUMN_DOCUMENT_ID,Document.COLUMN_DISPLAY_NAME,
                     Document.COLUMN_MIME_TYPE,Document.COLUMN_SIZE},null,null,null)){
                 if(c==null){complete=false;continue;}
                 while(c.moveToNext()){
                     if(Thread.currentThread().isInterrupted())return false;
                     if(Document.MIME_TYPE_DIR.equals(c.getString(2)))pending.addLast(c.getString(0));
-                    else if(c.isNull(3)||c.getLong(3)!=0)add(found,DocumentsContract.buildDocumentUriUsingTree(tree,c.getString(0)),c.getString(1),"");
+                    else if(c.isNull(3)||c.getLong(3)!=0)add(context,found,DocumentsContract.buildDocumentUriUsingTree(tree,c.getString(0)),c.getString(1),"");
                 }
             }catch(RuntimeException ignored){complete=false;}
         }
         return complete;
     }
-    private void add(Map<String,Entry> found,Uri uri,String name,String identity){
+    private static void add(android.content.Context context,Map<String,Entry> found,Uri uri,String name,String identity){
         if(name==null || !name.toLowerCase(Locale.ROOT).endsWith(".mp4"))return;
         Uri canonical=uri;
-        if(DocumentsContract.isDocumentUri(this,uri)){
+        if(DocumentsContract.isDocumentUri(context,uri)){
             if(android.os.Build.VERSION.SDK_INT>=29){
-                try{Uri media=android.provider.MediaStore.getMediaUri(this,uri);if(media!=null)canonical=media;}catch(RuntimeException ignored){}
+                try{Uri media=android.provider.MediaStore.getMediaUri(context,uri);if(media!=null)canonical=media;}catch(RuntimeException ignored){}
             }
             if(canonical.equals(uri))canonical=DocumentsContract.buildDocumentUri(uri.getAuthority(),DocumentsContract.getDocumentId(uri));
         }
