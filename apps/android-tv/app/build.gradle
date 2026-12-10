@@ -1,0 +1,35 @@
+plugins { id 'com.android.application' }
+
+def siteUrl = providers.gradleProperty('kitsuMobileUrl')
+    .orElse(providers.environmentVariable('KITSU_MOBILE_URL'))
+    .orElse('https://kitsu-mobile.example.invalid')
+    .get()
+def site = new URI(siteUrl)
+if (site.scheme != 'https' || !site.host || site.userInfo || site.query != null || site.fragment != null ||
+        !(site.port in [-1, 443]) || !(site.path in ['', '/'])) {
+    throw new GradleException('kitsuMobileUrl deve essere un indirizzo HTTPS senza percorso, per esempio https://kitsu-mobile.vercel.app')
+}
+siteUrl = 'https://' + site.host.toLowerCase(Locale.ROOT)
+
+android {
+    namespace 'app.kitsustream.mobile'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'app.kitsustream.tv'
+        minSdk 26
+        targetSdk 35
+        versionCode 6
+        versionName '1.2.1'
+        buildConfigField 'String', 'KITSU_SITE_URL', '"' + siteUrl + '"'
+    }
+    buildFeatures { buildConfig = true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.14.0'
+}
+
