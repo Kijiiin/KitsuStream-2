@@ -37,6 +37,7 @@ final class VideoExport {
     private boolean finalizing;
     private boolean workerActive;
     private boolean ended;
+    private Set<String> audioSelection, subtitleSelection;
 
     private static final class Part {
         final Uri url;
@@ -56,8 +57,10 @@ final class VideoExport {
         if (!dir.mkdir()) throw new IOException();
     }
     static VideoExport start(Context context, String url, String agent, Map<String,String> headers,
-                             String title, Uri destination, java.util.function.Consumer<String> done) throws IOException {
+                             String title, Uri destination, ArrayList<String> audio, ArrayList<String> subtitles, java.util.function.Consumer<String> done) throws IOException {
         VideoExport job = new VideoExport(context,url,agent,headers,title,destination,done);
+        job.audioSelection = new LinkedHashSet<>(audio);
+        job.subtitleSelection = new LinkedHashSet<>(subtitles);
         job.work(() -> { job.plan(); job.ui.post(job::next); });
         return job;
     }
@@ -75,6 +78,9 @@ final class VideoExport {
     }
     private volatile String phase = "lettura tracce";
     private byte[] read(Uri address) throws IOException {
+        return read(address, agent, headers, () -> cancelled);
+    }
+    private static byte[] read(Uri address, String agent, Map<String,String> headers, java.util.function.BooleanSupplier stopped) throws IOException {
         if (!PlaybackData.https(address.toString())) throw new IOException();
         java.net.URLConnection conn = new URL(address.toString()).openConnection();
         conn.setConnectTimeout(20000); conn.setReadTimeout(30000);
@@ -84,24 +90,27 @@ final class VideoExport {
             byte[] buf = new byte[16384];
             int n;
             while ((n=input.read(buf))!=-1) {
-                if (cancelled || bytes.size()+n>16*1024*1024) throw new IOException();
+                if (stopped.getAsBoolean() || bytes.size()+n>16*1024*1024) throw new IOException();
                 bytes.write(buf,0,n);
             }
             return bytes.toByteArray();
         } finally { ((HttpURLConnection)conn).disconnect(); }
     }
+    static TrackMenu inventory(String url, String agent, Map<String,String> headers) throws IOException {
+        Uri address = Uri.parse(url);
+        byte[] manifest = read(address, agent, headers, () -> false);
+        return new TrackMenu(address, new HlsPlaylistParser().parse(address,new ByteArrayInputStream(manifest)));
+    }
+
     private void plan() throws Exception {
-        Uri address=Uri.parse(url);
-        HlsPlaylist playlist=new HlsPlaylistParser().parse(address,new ByteArrayInputStream(read(address)));
-        if (playlist instanceof HlsMultivariantPlaylist) {
-            HlsMultivariantPlaylist master=(HlsMultivariantPlaylist)playlist;
-            Variant variant=Collections.max(master.variants,Comparator.comparingInt(v->v.format.bitrate));
-            List<Rendition> audio=new ArrayList<>();
-            for(Rendition r:master.audios) if(Objects.equals(r.groupId,variant.audioGroupId)) audio.add(r);
-            parts.add(new Part(variant.url,null,audio.isEmpty() || master.muxedAudioFormat != null));
-            for(Rendition r:audio) parts.add(new Part(Objects.requireNonNull(r.url),r,true));
-            for(Rendition r:master.subtitles) if(Objects.equals(r.groupId,variant.subtitleGroupId)) captions.add(r);
-        } else parts.add(new Part(address,null,true));
+        TrackMenu menu = inventory(url, agent, headers);
+        if (audioSelection.isEmpty() || !menu.labels(true).keySet().containsAll(audioSelection)
+                || !menu.subtitles.keySet().containsAll(subtitleSelection)) throw new IOException("Tracce cambiate");
+        parts.add(new Part(menu.video,null,audioSelection.contains(TrackMenu.EMBEDDED)));
+        menu.audio.forEach((key,r) -> {
+            if (audioSelection.contains(key)) parts.add(new Part(Objects.requireNonNull(r.url),r,true));
+        });
+        menu.subtitles.forEach((key,r) -> { if (subtitleSelection.contains(key)) captions.add(r); });
     }
     private File av(int i) { return new File(dir,"av"+i+".mp4"); }
     int progress() {
@@ -227,7 +236,18 @@ final class VideoExport {
         for(int i=0;i<parts.size();i++) av(i).delete();
         phase="salvataggio";
         if(cancelled)return;
-        if(destination==null)publish(context,output,title);else copy(context,output,destination);
+        if(destination==null)publish(context,output,title);
+        else if(android.provider.DocumentsContract.isTreeUri(destination) && !android.provider.DocumentsContract.isDocumentUri(context,destination)) {
+            Uri parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(destination,
+                    android.provider.DocumentsContract.getTreeDocumentId(destination));
+            Uri created = android.provider.DocumentsContract.createDocument(context.getContentResolver(), parent,"video/mp4",title+".mp4");
+            if(created==null) throw new IOException();
+            try { copy(context,output,created); }
+            catch(IOException | RuntimeException e) {
+                android.provider.DocumentsContract.deleteDocument(context.getContentResolver(),created);
+                throw e;
+            }
+        } else copy(context,output,destination);
         ui.post(()->finish(destination==null?"MP4 salvato in Download":"MP4 salvato"));
     }
 

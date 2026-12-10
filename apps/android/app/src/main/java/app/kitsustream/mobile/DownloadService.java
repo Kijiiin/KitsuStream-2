@@ -21,13 +21,13 @@ public final class DownloadService extends Service {
     }
 
     static void start(Context context, String url, String agent, Map<String,String> headers,
-                      String title, android.net.Uri destination) {
+                      String title, android.net.Uri destination, java.util.ArrayList<String> audio, java.util.ArrayList<String> subtitles) {
         if (status != null) return;
         Bundle options = new Bundle();
         headers.forEach(options::putString);
         Intent job = new Intent(context, DownloadService.class).putExtra("playlist", url)
                 .putExtra("agent", agent).putExtra("headers", options).putExtra("title", title)
-                .setData(destination);
+                .putStringArrayListExtra("audio",audio).putStringArrayListExtra("subtitles",subtitles).setData(destination);
         update("Avvio download…");
         try { context.startForegroundService(job); }
         catch (RuntimeException e) { update(null); throw e; }
@@ -69,7 +69,7 @@ public final class DownloadService extends Service {
             Bundle options = job.getBundleExtra("headers");
             if (options != null) for (String key : options.keySet()) headers.put(key, options.getString(key));
             exporter = VideoExport.start(getApplicationContext(), job.getStringExtra("playlist"), job.getStringExtra("agent"),
-                    headers, title, job.getData(), this::finish);
+                    headers, title, job.getData(), job.getStringArrayListExtra("audio"), job.getStringArrayListExtra("subtitles"), this::finish);
             handler.post(tick);
         } catch (Exception e) { finish("Impossibile iniziare il download"); }
         return START_NOT_STICKY;

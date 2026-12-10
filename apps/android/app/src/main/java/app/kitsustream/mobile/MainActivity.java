@@ -350,26 +350,67 @@ public final class MainActivity extends Activity {
         preparing.load(url);
     }
 
+    private DownloadSheet sheet;
     private void readyToDownload() {
-        if (Build.VERSION.SDK_INT < 29) {
+        DownloadPreparation current=preparing;
+        network.execute(()->{
             try {
-                startActivityForResult(new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
-                        .addCategory(android.content.Intent.CATEGORY_OPENABLE)
-                        .setType("video/mp4").putExtra(android.content.Intent.EXTRA_TITLE, downloadTitle + ".mp4"), 784);
-            } catch (RuntimeException e) { endPreparation("Impossibile scegliere il file."); }
-        } else startPreparedDownload(null);
+                TrackMenu menu=VideoExport.inventory(current.playlist,current.agent,current.headers);
+                ui.post(()->{
+                    if(preparing!=current || isFinishing() || isDestroyed())return;
+                    sheet=new DownloadSheet(this,menu,downloadTitle,
+                        downloadTitle.matches("(?s).* S[0-9]+E[0-9]+$"),this::chooseFolder,
+                        this::confirmDownload,()->endPreparation(null));
+                    sheet.show();
+                });
+            }catch(Exception e){ui.post(()->{if(preparing==current)endPreparation("Tracce non disponibili.");});}
+        });
     }
 
-    @Override protected void onActivityResult(int code, int result, android.content.Intent data) {
-        super.onActivityResult(code, result, data);
-        if (code != 784 || preparing == null) return;
-        if (result == RESULT_OK && data != null && data.getData() != null) startPreparedDownload(data.getData());
-        else endPreparation("Download annullato.");
+    private void confirmDownload(){
+        if(sheet.tree!=null || Build.VERSION.SDK_INT>=29){startPreparedDownload(sheet.tree);return;}
+        android.content.Intent pick=new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("video/mp4")
+            .putExtra(android.content.Intent.EXTRA_TITLE, downloadTitle+".mp4");
+        try {startActivityForResult(pick,786);}
+        catch(RuntimeException e){Toast.makeText(this,"Selettore file non disponibile",Toast.LENGTH_LONG).show();}
     }
 
+    private void chooseFolder(){
+        if(sheet.tree!=null && Build.VERSION.SDK_INT>=29){
+            new android.app.AlertDialog.Builder(this).setTitle("Salva in")
+                .setItems(new String[]{"Download","Scegli un’altra cartella"},(dialog,i)->{
+                    if(i==0)sheet.setTree(null);else openFolderPicker();
+                }).show();
+        }else openFolderPicker();
+    }
+
+    private void openFolderPicker(){
+        android.content.Intent pick=new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE)
+            .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION |
+                      android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        if(sheet.tree!=null)pick.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI,sheet.tree);
+        try {startActivityForResult(pick,784);}
+        catch(RuntimeException e){Toast.makeText(this,"Selettore cartelle non disponibile",Toast.LENGTH_LONG).show();}
+    }
+
+    @Override protected void onActivityResult(int code,int result,android.content.Intent data){
+        super.onActivityResult(code,result,data);
+        if(code==786 && result==RESULT_OK && sheet!=null && data!=null && data.getData()!=null){
+            startPreparedDownload(data.getData());return;
+        }
+        if(code!=784 || sheet==null || result!=RESULT_OK || data==null || data.getData()==null)return;
+        try{
+            int flags=data.getFlags() & (android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            if((flags & android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)==0)throw new SecurityException();
+            getContentResolver().takePersistableUriPermission(data.getData(),flags);
+            sheet.setTree(data.getData());
+        }catch(SecurityException e){Toast.makeText(this,"Cartella non scrivibile",Toast.LENGTH_LONG).show();}
+    }
     private void startPreparedDownload(Uri destination) {
         try {
-            DownloadService.start(this, preparing.playlist, preparing.agent, preparing.headers, downloadTitle, destination);
+            DownloadService.start(this, preparing.playlist, preparing.agent, preparing.headers, downloadTitle, destination,
+                    new java.util.ArrayList<>(sheet.selectedAudio),new java.util.ArrayList<>(sheet.selectedSubs));
         } catch (RuntimeException error) {
             endPreparation("Impossibile avviare il download.");
             return;
@@ -384,6 +425,7 @@ public final class MainActivity extends Activity {
 
     private void endPreparation(String error) {
         if (preparing == null) return;
+        if(sheet!=null){sheet.dismiss();sheet=null;}
         preparing.close();
         preparing = null;
         try {
