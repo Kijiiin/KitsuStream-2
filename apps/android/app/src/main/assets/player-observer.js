@@ -12,11 +12,17 @@
     });
     const video = eligible.find(video => video === selected) ||
       eligible.sort((a, b) => Number(a.paused) - Number(b.paused) || b.duration - a.duration)[0];
-    if (!video) { selected = null; return; }
+    if (!video) {
+      if (selected) KitsuMedia.postMessage(JSON.stringify({ frame, inactive: true }));
+      selected = null;
+      return;
+    }
     selected = video;
     KitsuMedia.postMessage(JSON.stringify({
       frame, seconds: video.currentTime, duration: video.duration,
       started: video.played.length > 0, paused: video.paused, justPaused: video.paused && !previousPause,
+      playing: !video.paused && !video.ended && (video.played.length > 0 || video.readyState >= 2),
+      width: video.videoWidth, height: video.videoHeight,
     }));
     previousPause = video.paused;
   }
@@ -33,6 +39,8 @@
   };
 
   setInterval(report, 1000);
+  document.addEventListener("playing", report, true);
   document.addEventListener("pause", report, true);
+  document.addEventListener("emptied", report, true);
   document.addEventListener("ended", report, true);
 })();

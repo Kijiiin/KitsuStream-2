@@ -1,6 +1,11 @@
 package app.kitsustream.mobile;
 
 import android.app.Activity;
+import android.app.PictureInPictureParams;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.graphics.Rect;
+import android.util.Rational;
 import android.graphics.Insets;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
@@ -57,12 +62,18 @@ public final class MainActivity extends Activity {
     private String completionOwner;
     private String mediaScript;
     private boolean bridgesAvailable;
+    private boolean pipSupported;
+    private boolean pipChromeHidden;
 
     private static final class Session {
         final WebView player;
         final Tracking tracking;
         final long startAt;
+        final PipPlayback pip = new PipPlayback();
         boolean resumeReady;
+        String playlist;
+        java.util.Map<String,String> exportHeaders;
+        android.widget.Button download;
         String frame;
         double duration;
         long lastSeen;
@@ -86,13 +97,14 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        pipSupported = getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE);
         getWindow().setBackgroundDrawable(new ColorDrawable(PlayerControls.BACKGROUND));
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         else getWindow().getDecorView().setSystemUiVisibility(legacyLayout());
         root = new FrameLayout(this);
         root.setBackgroundColor(PlayerControls.BACKGROUND);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
-            if (fullscreenView != null) {
+            if (pipChromeHidden || fullscreenView != null) {
                 root.setPadding(0, 0, 0, 0);
             } else if (Build.VERSION.SDK_INT >= 30) {
                 Insets safe = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
@@ -105,12 +117,13 @@ public final class MainActivity extends Activity {
         });
         root.addOnLayoutChangeListener((view, l, t, r, b, ol, ot, or, ob) -> {
             if (controls != null && r - l != or - ol) controls.fitPrompt();
+            if (session != null) updatePictureInPictureParams();
         });
         setContentView(root);
 
         outbox = new PlaybackData.Outbox(this);
         home = newWebView();
-        allowOnlyHttps(home, true);
+        allowOnlyHttps(home, true, null);
         home.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onCreateWindow(WebView view, boolean dialog, boolean userGesture, Message message) {
                 if (!userGesture || !isHome(Uri.parse(view.getUrl() == null ? "" : view.getUrl()))) return false;
@@ -120,7 +133,7 @@ public final class MainActivity extends Activity {
                         String url = request.getUrl().toString();
                         ui.post(() -> {
                             popup.destroy();
-                            if (https(url)) openPlayer(url, null, 0);
+                            if (https(url)) openPlayer(url, null, 0, false);
                         });
                         return true;
                     }
@@ -173,17 +186,35 @@ public final class MainActivity extends Activity {
         return view;
     }
 
-    private void allowOnlyHttps(WebView view, boolean isSite) {
+    private void allowOnlyHttps(WebView view, boolean isSite, PlayerNavigation playerNavigation) {
         view.setWebViewClient(new WebViewClient() {
+            @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView source, WebResourceRequest request) {
+                String path = request.getUrl().getPath();
+                if (!isSite && "https".equals(request.getUrl().getScheme()) && path != null && (path.contains("/playlist/") || path.endsWith(".m3u8"))) {
+                    ui.post(() -> {
+                        Session active = session;
+                        if (active == null || active.player != source || active.playlist != null) return;
+                        if (!request.getUrl().getHost().equalsIgnoreCase(Uri.parse(active.player.getUrl() == null ? "" : active.player.getUrl()).getHost())) return;
+                        active.playlist = request.getUrl().toString();
+                        active.exportHeaders = new java.util.HashMap<>();
+                        request.getRequestHeaders().forEach((key,value) -> {
+                            if ("Referer".equalsIgnoreCase(key) || "Origin".equalsIgnoreCase(key))
+                                active.exportHeaders.put(key,value);
+                        });
+                        refreshDownload.run();
+                    });
+                }
+                return super.shouldInterceptRequest(source, request);
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView source, WebResourceRequest request) {
                 if (!request.isForMainFrame()) return false;
                 String url = request.getUrl().toString();
                 if (!https(url)) return true;
                 if (isSite && !isHome(request.getUrl())) {
-                    openPlayer(url, null, 0);
+                    openPlayer(url, null, 0, false);
                     return true;
                 }
-                return false;
+                return playerNavigation != null && !playerNavigation.allow(url, request.isRedirect());
             }
 
             @Override public void onPageStarted(WebView active, String url, android.graphics.Bitmap image) {
@@ -191,7 +222,16 @@ public final class MainActivity extends Activity {
                     homeChannel = null;
                     completionOwner = null;
                     refreshControls();
+                } else {
+                    if (session != null && active == session.player && session.pip.clear(null)) {
+                        updatePictureInPictureParams();
+                    }
+                    if (playerNavigation != null && !playerNavigation.matches(url)) active.stopLoading();
                 }
+            }
+
+            @Override public void onPageCommitVisible(WebView active, String url) {
+                if (playerNavigation != null) playerNavigation.commit(url);
             }
         });
     }
@@ -210,7 +250,7 @@ public final class MainActivity extends Activity {
                     JSONObject options = args.getJSONObject(0);
                     String url = options.getString("url");
                     if (!https(url) || session != null) throw new IllegalStateException("Impossibile aprire il player.");
-                    openPlayer(url, Tracking.parse(options.optJSONObject("tracking")), Math.max(0, options.optLong("startAt")));
+                    openPlayer(url, Tracking.parse(options.optJSONObject("tracking")), Math.max(0, options.optLong("startAt")), true);
                     break;
                 case "read":
                     value = outbox.read(args.getString(0));
@@ -243,12 +283,15 @@ public final class MainActivity extends Activity {
         catch (RuntimeException ignored) { }
     }
 
-    private void openPlayer(String url, Tracking tracking, long startAt) {
+    private void openPlayer(String url, Tracking tracking, long startAt, boolean playbackLink) {
         if (session != null || !https(url)) return;
         WebView player = newWebView();
+        // Route new-window requests to WebChromeClient, whose default denies them.
+        // WebView otherwise treats them as navigation in the current player.
+        player.getSettings().setSupportMultipleWindows(true);
         Session current = new Session(player, tracking, startAt);
         session = current;
-        allowOnlyHttps(player, false);
+        allowOnlyHttps(player, false, playbackLink ? new PlayerNavigation(url) : null);
         player.setWebChromeClient(new WebChromeClient() {
             @Override public void onShowCustomView(View view, CustomViewCallback callback) {
                 if (session != current || fullscreenView != null) {
@@ -261,13 +304,14 @@ public final class MainActivity extends Activity {
                 root.addView(view, fill());
                 setFullscreen(true);
                 controls.fitPrompt();
+                updatePictureInPictureParams();
             }
 
             @Override public void onHideCustomView() { exitFullscreen(); }
         });
         CookieManager.getInstance().setAcceptThirdPartyCookies(player, true);
 
-        if (bridgesAvailable && (tracking != null || startAt > 0)) {
+        if (bridgesAvailable) {
             WebViewCompat.addWebMessageListener(player, "KitsuMedia", Collections.singleton("*"),
                     (source, message, origin, isMainFrame, reply) -> {
                         if (source == current.player && current == session && https(origin.toString())) {
@@ -278,12 +322,18 @@ public final class MainActivity extends Activity {
         }
 
         controls = new PlayerControls(this, root, this::closePlayer, this::openConfirm, this::advance);
+        current.download = controls.addDownload(() -> download(current));
+
         playerPanel = new LinearLayout(this);
         playerPanel.setOrientation(LinearLayout.VERTICAL);
         playerPanel.setBackgroundColor(PlayerControls.BACKGROUND);
         playerPanel.addView(controls.toolbar, new LinearLayout.LayoutParams(-1, -2));
         playerPanel.addView(player, new LinearLayout.LayoutParams(-1, 0, 1));
         root.addView(playerPanel, fill());
+        player.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (session == current) updatePictureInPictureParams();
+        });
+        updatePictureInPictureParams();
         refreshControls();
         if (tracking != null && tracking.isEpisode()) {
             network.execute(() -> {
@@ -299,17 +349,78 @@ public final class MainActivity extends Activity {
         player.loadUrl(url);
     }
 
+    private final Runnable refreshDownload = () -> {
+        if (session == null || session.download == null) return;
+        String status = DownloadService.status;
+        session.download.setText(status == null ? "Scarica MP4" : status);
+        session.download.setEnabled(status == null && session.playlist != null);
+    };
+
+    private void download(Session current) {
+        if (DownloadService.status != null || session != current || current.playlist == null) return;
+        Tracking track = current.tracking;
+        String title = track == null ? "KitsuStream" : track.target.optString("title", "KitsuStream");
+        if (track != null && track.isEpisode()) title += String.format(java.util.Locale.ROOT, " S%02dE%02d", track.season, track.episode);
+        title = title.replaceAll("[^\\p{L}\\p{N} ._-]", "_").trim();
+        if (Build.VERSION.SDK_INT < 29) {
+            destinationSession = current;
+            destinationTitle = title;
+            android.content.Intent choose = new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                    .setType("video/mp4").putExtra(android.content.Intent.EXTRA_TITLE, title + ".mp4");
+            startActivityForResult(choose, 784);
+            return;
+        }
+        beginExport(current, title, null);
+    }
+
+    private Session destinationSession;
+    private String destinationTitle;
+
+    @Override protected void onActivityResult(int code, int result, android.content.Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code != 784) return;
+        Session pending = destinationSession;
+        destinationSession = null;
+        if (result == RESULT_OK && pending != null && pending == session && data != null && data.getData() != null) {
+            beginExport(pending, destinationTitle, data.getData());
+        }
+    }
+
+    private void beginExport(Session current, String title, Uri destination) {
+        try {
+            DownloadService.start(this, current.playlist, current.player.getSettings().getUserAgentString(),
+                    current.exportHeaders, title, destination);
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 785);
+            }
+        } catch (Exception error) {
+            current.download.setText("Riprova download");
+            current.download.setEnabled(true);
+            Toast.makeText(this, "Impossibile iniziare il download", Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void sample(Session current, String message, JavaScriptReplyProxy reply) {
         if (message == null || message.length() > 1000) return;
         try {
             JSONObject sample = new JSONObject(message);
             String frame = sample.getString("frame");
+            if (frame.isEmpty() || frame.length() > 80) return;
+            if (sample.optBoolean("inactive")) {
+                if (current.pip.clear(frame)) updatePictureInPictureParams();
+                return;
+            }
             double duration = sample.getDouble("duration");
             double seconds = sample.getDouble("seconds");
-            double minimum = current.tracking != null && current.tracking.isEpisode() ? 90 : 300;
-            if (frame.isEmpty() || frame.length() > 80 || !Double.isFinite(duration) || duration < minimum ||
+            if (!Double.isFinite(duration) || duration <= 0 ||
                     !Double.isFinite(seconds) || seconds < 0 || seconds > duration + 2) return;
             long time = SystemClock.elapsedRealtime();
+            if (current.pip.update(frame, duration, sample.optBoolean("playing"),
+                    sample.optInt("width"), sample.optInt("height"), time)) updatePictureInPictureParams();
+            double minimum = current.tracking != null && current.tracking.isEpisode() ? 90 : 300;
+            if (duration < minimum) return;
             if (current.frame != null && !current.frame.equals(frame) && time - current.lastSeen < 2500 &&
                     duration <= current.duration) return;
             current.frame = frame;
@@ -403,6 +514,7 @@ public final class MainActivity extends Activity {
     private void showPrompt(String mode) {
         if (session == null || controls == null) return;
         session.prompt = mode;
+        if (pipChromeHidden) return;
         switch (mode) {
             case "busy":
                 controls.prompt("Salvataggio in corso…", null, null, null, this::dismiss);
@@ -428,7 +540,7 @@ public final class MainActivity extends Activity {
         if (session == null || session.next == null || session.requestId != null) return;
         Next next = session.next;
         closePlayer();
-        openPlayer(next.url, next.tracking, 0);
+        openPlayer(next.url, next.tracking, 0, true);
     }
 
     private void closePlayer() {
@@ -441,6 +553,8 @@ public final class MainActivity extends Activity {
         playerPanel.removeView(current.player);
         session = null;
         controls = null;
+        setPipChromeHidden(false);
+        updatePictureInPictureParams();
         playerPanel = null;
         current.player.stopLoading();
         current.player.destroy();
@@ -455,7 +569,8 @@ public final class MainActivity extends Activity {
         fullscreenCallback = null;
         root.removeView(view);
         setFullscreen(false);
-        if (controls != null) controls.toolbar.setVisibility(View.VISIBLE);
+        if (controls != null) controls.toolbar.setVisibility(pipChromeHidden ? View.GONE : View.VISIBLE);
+        updatePictureInPictureParams();
         if (callback != null) callback.onCustomViewHidden();
     }
 
@@ -475,6 +590,62 @@ public final class MainActivity extends Activity {
         root.requestApplyInsets();
     }
 
+    private PictureInPictureParams pipParams() {
+        PictureInPictureParams.Builder builder = new PictureInPictureParams.Builder();
+        if (session != null) {
+            int width = session.pip.width();
+            int height = session.pip.height();
+            double aspect = (double) width / height;
+            builder.setAspectRatio(aspect > 2.3 ? new Rational(23, 10)
+                    : aspect < 0.44 ? new Rational(11, 25) : new Rational(width, height));
+            View video = fullscreenView != null ? fullscreenView : session.player;
+            Rect bounds = new Rect();
+            if (video.getGlobalVisibleRect(bounds) && !bounds.isEmpty()) builder.setSourceRectHint(bounds);
+        }
+        if (Build.VERSION.SDK_INT >= 31) {
+            builder.setAutoEnterEnabled(session != null && session.pip.isPlaying() && !isInPictureInPictureMode());
+        }
+        return builder.build();
+    }
+
+    private void updatePictureInPictureParams() {
+        if (!pipSupported || isFinishing() || isDestroyed()) return;
+        try {
+            setPictureInPictureParams(pipParams());
+        } catch (IllegalStateException | IllegalArgumentException ignored) {
+            // Device or system settings can make PiP unavailable.
+        }
+    }
+
+    private void setPipChromeHidden(boolean hidden) {
+        if (pipChromeHidden == hidden) return;
+        pipChromeHidden = hidden;
+        if (home != null) home.setVisibility(hidden ? View.INVISIBLE : View.VISIBLE);
+        if (controls != null) {
+            controls.toolbar.setVisibility(hidden || fullscreenView != null ? View.GONE : View.VISIBLE);
+            if (hidden) controls.hidePrompt();
+            else if (session != null && session.prompt != null) showPrompt(session.prompt);
+        }
+        root.requestApplyInsets();
+    }
+
+    @Override protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (Build.VERSION.SDK_INT >= 31 || !pipSupported || session == null || !session.pip.isPlaying()
+                || isInPictureInPictureMode()) return;
+        try {
+            enterPictureInPictureMode(pipParams());
+        } catch (IllegalStateException | IllegalArgumentException ignored) {
+            // Continue the normal background transition if PiP cannot open.
+        }
+    }
+
+    @Override public void onPictureInPictureModeChanged(boolean inPip, Configuration configuration) {
+        super.onPictureInPictureModeChanged(inPip, configuration);
+        setPipChromeHidden(inPip && session != null);
+        updatePictureInPictureParams();
+    }
+
     @Override public void onBackPressed() {
         if (fullscreenView != null) exitFullscreen();
         else if (session != null) closePlayer();
@@ -483,19 +654,32 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onPause() {
-        if (session != null) {
-            save(session);
-            session.player.onPause();
-        }
+        if (session != null) save(session);
         home.onPause();
         CookieManager.getInstance().flush();
         super.onPause();
     }
 
+    @Override protected void onStop() {
+        if (session != null) {
+            save(session);
+            session.player.onPause();
+        }
+        if (DownloadService.onChange == refreshDownload) DownloadService.onChange = null;
+        super.onStop();
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        DownloadService.onChange = refreshDownload;
+        refreshDownload.run();
+        if (session != null) session.player.onResume();
+    }
+
     @Override protected void onResume() {
         super.onResume();
         if (home != null) home.onResume();
-        if (session != null) session.player.onResume();
+        if (pipChromeHidden && !isInPictureInPictureMode()) setPipChromeHidden(false);
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
