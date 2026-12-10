@@ -18,8 +18,8 @@ android {
         applicationId 'app.kitsustream.phone'
         minSdk 26
         targetSdk 35
-        versionCode 7
-        versionName '1.2.1'
+        versionCode 10
+        versionName '1.2.4'
         buildConfigField 'String', 'KITSU_SITE_URL', '"' + siteUrl + '"'
     }
     buildFeatures { buildConfig = true }
@@ -34,4 +34,5 @@ dependencies {
     implementation 'androidx.media3:media3-transformer:1.5.1'
     implementation 'androidx.media3:media3-exoplayer-hls:1.5.1'
     implementation 'androidx.media3:media3-muxer:1.5.1'
+    implementation 'dev.ffmpegkit-maintained:ffmpeg-kit-https:7.1.7'
 }

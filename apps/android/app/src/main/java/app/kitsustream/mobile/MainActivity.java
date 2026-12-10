@@ -71,9 +71,6 @@ public final class MainActivity extends Activity {
         final long startAt;
         final PipPlayback pip = new PipPlayback();
         boolean resumeReady;
-        String playlist;
-        java.util.Map<String,String> exportHeaders;
-        android.widget.Button download;
         String frame;
         double duration;
         long lastSeen;
@@ -188,24 +185,6 @@ public final class MainActivity extends Activity {
 
     private void allowOnlyHttps(WebView view, boolean isSite, PlayerNavigation playerNavigation) {
         view.setWebViewClient(new WebViewClient() {
-            @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView source, WebResourceRequest request) {
-                String path = request.getUrl().getPath();
-                if (!isSite && "https".equals(request.getUrl().getScheme()) && path != null && (path.contains("/playlist/") || path.endsWith(".m3u8"))) {
-                    ui.post(() -> {
-                        Session active = session;
-                        if (active == null || active.player != source || active.playlist != null) return;
-                        if (!request.getUrl().getHost().equalsIgnoreCase(Uri.parse(active.player.getUrl() == null ? "" : active.player.getUrl()).getHost())) return;
-                        active.playlist = request.getUrl().toString();
-                        active.exportHeaders = new java.util.HashMap<>();
-                        request.getRequestHeaders().forEach((key,value) -> {
-                            if ("Referer".equalsIgnoreCase(key) || "Origin".equalsIgnoreCase(key))
-                                active.exportHeaders.put(key,value);
-                        });
-                        refreshDownload.run();
-                    });
-                }
-                return super.shouldInterceptRequest(source, request);
-            }
             @Override public boolean shouldOverrideUrlLoading(WebView source, WebResourceRequest request) {
                 if (!request.isForMainFrame()) return false;
                 String url = request.getUrl().toString();
@@ -246,6 +225,9 @@ public final class MainActivity extends Activity {
             homeChannel = reply;
             Object value = null;
             switch (request.getString("method")) {
+                case "download":
+                    prepareDownload(args.getJSONObject(0), reply, id);
+                    return;
                 case "open":
                     JSONObject options = args.getJSONObject(0);
                     String url = options.getString("url");
@@ -322,7 +304,6 @@ public final class MainActivity extends Activity {
         }
 
         controls = new PlayerControls(this, root, this::closePlayer, this::openConfirm, this::advance);
-        current.download = controls.addDownload(() -> download(current));
 
         playerPanel = new LinearLayout(this);
         playerPanel.setOrientation(LinearLayout.VERTICAL);
@@ -349,59 +330,67 @@ public final class MainActivity extends Activity {
         player.loadUrl(url);
     }
 
-    private final Runnable refreshDownload = () -> {
-        if (session == null || session.download == null) return;
-        String status = DownloadService.status;
-        session.download.setText(status == null ? "Scarica MP4" : status);
-        session.download.setEnabled(status == null && session.playlist != null);
-    };
+    private DownloadPreparation preparing;
+    private JavaScriptReplyProxy downloadReply;
+    private long downloadId;
+    private String downloadTitle;
 
-    private void download(Session current) {
-        if (DownloadService.status != null || session != current || current.playlist == null) return;
-        Tracking track = current.tracking;
-        String title = track == null ? "KitsuStream" : track.target.optString("title", "KitsuStream");
-        if (track != null && track.isEpisode()) title += String.format(java.util.Locale.ROOT, " S%02dE%02d", track.season, track.episode);
-        title = title.replaceAll("[^\\p{L}\\p{N} ._-]", "_").trim();
-        if (Build.VERSION.SDK_INT < 29) {
-            destinationSession = current;
-            destinationTitle = title;
-            android.content.Intent choose = new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
-                    .addCategory(android.content.Intent.CATEGORY_OPENABLE)
-                    .setType("video/mp4").putExtra(android.content.Intent.EXTRA_TITLE, title + ".mp4");
-            startActivityForResult(choose, 784);
+    private void prepareDownload(JSONObject request, JavaScriptReplyProxy reply, long id) throws Exception {
+        if (preparing != null || DownloadService.status != null) {
+            reply.postMessage(object("id", id, "error", "È già in corso un download.").toString());
             return;
         }
-        beginExport(current, title, null);
+        String url = request.getString("url");
+        if (!https(url)) throw new IllegalArgumentException();
+        String title = request.getString("title").replaceAll("[^\\p{L}\\p{N} ._-]", "_").trim();
+        downloadTitle = title.isEmpty() ? "KitsuStream" : title.substring(0, Math.min(title.length(), 120));
+        downloadReply = reply;
+        downloadId = id;
+        preparing = new DownloadPreparation(newWebView(), ui, this::readyToDownload, () -> endPreparation("Video non disponibile per il download."));
+        preparing.load(url);
     }
 
-    private Session destinationSession;
-    private String destinationTitle;
+    private void readyToDownload() {
+        if (Build.VERSION.SDK_INT < 29) {
+            try {
+                startActivityForResult(new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
+                        .addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                        .setType("video/mp4").putExtra(android.content.Intent.EXTRA_TITLE, downloadTitle + ".mp4"), 784);
+            } catch (RuntimeException e) { endPreparation("Impossibile scegliere il file."); }
+        } else startPreparedDownload(null);
+    }
 
     @Override protected void onActivityResult(int code, int result, android.content.Intent data) {
         super.onActivityResult(code, result, data);
-        if (code != 784) return;
-        Session pending = destinationSession;
-        destinationSession = null;
-        if (result == RESULT_OK && pending != null && pending == session && data != null && data.getData() != null) {
-            beginExport(pending, destinationTitle, data.getData());
-        }
+        if (code != 784 || preparing == null) return;
+        if (result == RESULT_OK && data != null && data.getData() != null) startPreparedDownload(data.getData());
+        else endPreparation("Download annullato.");
     }
 
-    private void beginExport(Session current, String title, Uri destination) {
+    private void startPreparedDownload(Uri destination) {
         try {
-            DownloadService.start(this, current.playlist, current.player.getSettings().getUserAgentString(),
-                    current.exportHeaders, title, destination);
-            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
-                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 785);
-            }
-        } catch (Exception error) {
-            current.download.setText("Riprova download");
-            current.download.setEnabled(true);
-            Toast.makeText(this, "Impossibile iniziare il download", Toast.LENGTH_LONG).show();
+            DownloadService.start(this, preparing.playlist, preparing.agent, preparing.headers, downloadTitle, destination);
+        } catch (RuntimeException error) {
+            endPreparation("Impossibile avviare il download.");
+            return;
+        }
+        endPreparation(null);
+        Toast.makeText(this, "Download avviato", Toast.LENGTH_SHORT).show();
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 785);
         }
     }
 
+    private void endPreparation(String error) {
+        if (preparing == null) return;
+        preparing.close();
+        preparing = null;
+        try {
+            downloadReply.postMessage(object("id", downloadId, "error", error).toString());
+        } catch (RuntimeException ignored) { }
+        downloadReply = null;
+    }
     private void sample(Session current, String message, JavaScriptReplyProxy reply) {
         if (message == null || message.length() > 1000) return;
         try {
@@ -665,14 +654,11 @@ public final class MainActivity extends Activity {
             save(session);
             session.player.onPause();
         }
-        if (DownloadService.onChange == refreshDownload) DownloadService.onChange = null;
         super.onStop();
     }
 
     @Override protected void onStart() {
         super.onStart();
-        DownloadService.onChange = refreshDownload;
-        refreshDownload.run();
         if (session != null) session.player.onResume();
     }
 
@@ -688,6 +674,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        endPreparation("Download annullato.");
         closePlayer();
         network.shutdownNow();
         ui.removeCallbacksAndMessages(null);

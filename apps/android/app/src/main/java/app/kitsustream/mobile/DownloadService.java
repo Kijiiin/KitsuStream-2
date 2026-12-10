@@ -35,7 +35,7 @@ public final class DownloadService extends Service {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ProgressHolder progress = new ProgressHolder();
-    private Transformer exporter;
+    private VideoExport exporter;
     private NotificationManager notices;
     private PowerManager.WakeLock cpu;
     private String title;
@@ -43,13 +43,13 @@ public final class DownloadService extends Service {
     private final Runnable tick = new Runnable() {
         public void run() {
             if (finished || exporter == null) return;
-            int state = exporter.getProgress(progress);
-            boolean measured = state == Transformer.PROGRESS_STATE_AVAILABLE;
-            String text = measured ? "Download " + progress.progress + "%" : "Download in corso…";
-            if (state == Transformer.PROGRESS_STATE_NOT_STARTED) text = "Salvataggio MP4…";
+            int percent = exporter.progress();
+            boolean measured = percent >= 0;
+            String text = measured ? "Download " + percent + "%" : "Download in corso…";
+            if (percent == 98) text = "Preparazione MP4…";
             if (!text.equals(status)) {
                 update(text);
-                notices.notify(NOTICE, notification(text, true, measured ? progress.progress : -1));
+                notices.notify(NOTICE, notification(text, true, measured ? percent : -1));
             }
             handler.postDelayed(this, 1000);
         }
@@ -94,6 +94,7 @@ public final class DownloadService extends Service {
         stopForeground(STOP_FOREGROUND_REMOVE);
         notices.notify(NOTICE + 1, notification(message, false, -1));
         if (onChange != null) android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show();
+        if (BuildConfig.DEBUG) android.util.Log.i("KitsuDownloadTest", message);
         stopSelf();
     }
 

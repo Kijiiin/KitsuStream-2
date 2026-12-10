@@ -8,7 +8,7 @@
     const timeout = setTimeout(() => {
       pending.delete(id);
       reject(new Error("L’app non ha risposto."));
-    }, 10000);
+    }, method === "download" ? 600000 : 10000);
     pending.set(id, { resolve, reject, timeout });
     KitsuAndroid.postMessage(JSON.stringify({ id, method, args }));
   });
@@ -32,6 +32,7 @@
     return () => subscribers[key].delete(listener);
   }
 
+  window.kitsuDownload = (request) => send("download", [request]);
   window.kitsuPlayback = {
     open: (request) => send("open", [request]),
     read: (owner) => send("read", [owner]),

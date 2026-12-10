@@ -4,59 +4,245 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.net.Uri;
 import android.os.Environment;
+import android.os.Handler;
 import android.provider.MediaStore;
-import androidx.media3.common.MediaItem;
-import androidx.media3.common.MimeTypes;
+import androidx.media3.common.*;
 import androidx.media3.common.util.Clock;
-import androidx.media3.datasource.DefaultHttpDataSource;
-import androidx.media3.datasource.DataSourceBitmapLoader;
+import androidx.media3.datasource.*;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.exoplayer.hls.playlist.*;
+import androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist.*;
 import androidx.media3.transformer.*;
+import com.arthenica.ffmpegkit.*;
+import org.json.*;
 import java.io.*;
-import java.util.Map;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
 
 final class VideoExport {
-    static Transformer start(Context context, String url, String agent, Map<String,String> headers,
-                             String title, Uri chosenDestination, java.util.function.Consumer<String> done) throws IOException {
-        File directory = new File(context.getCacheDir(), "mp4-exports");
-        if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException();
-        File[] old = directory.listFiles();
-        if (old != null) for (File part : old) {
-            if (part.lastModified() < System.currentTimeMillis() - 86400000L) part.delete();
+    private final Context context;
+    private final String url, agent, title;
+    private final Map<String,String> headers;
+    private final Uri destination;
+    private final java.util.function.Consumer<String> done;
+    private final Handler ui;
+    private final File dir;
+    private final List<Part> parts = new ArrayList<>();
+    private final List<Rendition> captions = new ArrayList<>();
+    private final List<File> captionFiles = new ArrayList<>();
+    private Transformer transformer;
+    private volatile boolean cancelled;
+    private int index;
+    private boolean finalizing;
+    private boolean workerActive;
+    private boolean ended;
+
+    private static final class Part {
+        final Uri url;
+        final Rendition audio;
+        final boolean keepAudio;
+        Part(Uri url, Rendition audio, boolean keepAudio) {
+            this.url = url; this.audio = audio; this.keepAudio = keepAudio;
         }
-        File output = File.createTempFile("kitsu-", ".mp4", directory);
-        DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
-                .setUserAgent(agent).setDefaultRequestProperties(headers);
-        DefaultAssetLoaderFactory loader = new DefaultAssetLoaderFactory(context,
-                new DefaultDecoderFactory.Builder(context).build(), Clock.DEFAULT,
-                new DefaultMediaSourceFactory(http), new DataSourceBitmapLoader(context));
-        Transformer exporter = new Transformer.Builder(context).setAssetLoaderFactory(loader)
-                .setMuxerFactory(new InAppMuxer.Factory.Builder().build())
-                .setMaxDelayBetweenMuxerSamplesMs(120000)
-                .addListener(new Transformer.Listener() {
-                    @Override public void onError(Composition composition, ExportResult result, ExportException e) {
-                        output.delete();
-                        done.accept("Download interrotto (" + e.getErrorCodeName() + ")");
-                    }
-                    @Override public void onCompleted(Composition composition, ExportResult result) {
-                        new Thread(() -> {
-                            String status;
-                            try {
-                                verify(output);
-                                if (chosenDestination == null) publish(context, output, title);
-                                else copy(context, output, chosenDestination);
-                                status = chosenDestination == null ? "MP4 salvato in Download" : "MP4 salvato";
-                            } catch (Exception e) { status = "Salvataggio MP4 non riuscito"; }
-                            finally { output.delete(); }
-                            String message = status;
-                            new android.os.Handler(context.getMainLooper()).post(() -> done.accept(message));
-                        }).start();
-                    }
-                }).build();
+    }
+
+    private VideoExport(Context context, String url, String agent, Map<String,String> headers,
+                        String title, Uri destination, java.util.function.Consumer<String> done) throws IOException {
+        this.context = context; this.url = url; this.agent = agent; this.headers = headers;
+        this.title = title; this.destination = destination; this.done = done;
+        ui = new Handler(context.getMainLooper());
+        dir = new File(context.getCacheDir(), "mp4-" + UUID.randomUUID());
+        if (!dir.mkdir()) throw new IOException();
+    }
+    static VideoExport start(Context context, String url, String agent, Map<String,String> headers,
+                             String title, Uri destination, java.util.function.Consumer<String> done) throws IOException {
+        VideoExport job = new VideoExport(context,url,agent,headers,title,destination,done);
+        job.work(() -> { job.plan(); job.ui.post(job::next); });
+        return job;
+    }
+    interface Task { void run() throws Exception; }
+    private void work(Task task) {
+        workerActive = true;
+        new Thread(() -> {
+            try { task.run(); }
+            catch (Exception e) { ui.post(() -> finish("Download non completato: " + phase)); }
+            finally { ui.post(() -> {
+                workerActive = false;
+                if (cancelled) finish("Download annullato");
+            }); }
+        },"KitsuMP4").start();
+    }
+    private volatile String phase = "lettura tracce";
+    private byte[] read(Uri address) throws IOException {
+        if (!PlaybackData.https(address.toString())) throw new IOException();
+        java.net.URLConnection conn = new URL(address.toString()).openConnection();
+        conn.setConnectTimeout(20000); conn.setReadTimeout(30000);
+        conn.setRequestProperty("User-Agent", agent);
+        headers.forEach(conn::setRequestProperty);
+        try (InputStream input=conn.getInputStream(); ByteArrayOutputStream bytes=new ByteArrayOutputStream()) {
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n=input.read(buf))!=-1) {
+                if (cancelled || bytes.size()+n>16*1024*1024) throw new IOException();
+                bytes.write(buf,0,n);
+            }
+            return bytes.toByteArray();
+        } finally { ((HttpURLConnection)conn).disconnect(); }
+    }
+    private void plan() throws Exception {
+        Uri address=Uri.parse(url);
+        HlsPlaylist playlist=new HlsPlaylistParser().parse(address,new ByteArrayInputStream(read(address)));
+        if (playlist instanceof HlsMultivariantPlaylist) {
+            HlsMultivariantPlaylist master=(HlsMultivariantPlaylist)playlist;
+            Variant variant=Collections.max(master.variants,Comparator.comparingInt(v->v.format.bitrate));
+            List<Rendition> audio=new ArrayList<>();
+            for(Rendition r:master.audios) if(Objects.equals(r.groupId,variant.audioGroupId)) audio.add(r);
+            parts.add(new Part(variant.url,null,audio.isEmpty() || master.muxedAudioFormat != null));
+            for(Rendition r:audio) parts.add(new Part(Objects.requireNonNull(r.url),r,true));
+            for(Rendition r:master.subtitles) if(Objects.equals(r.groupId,variant.subtitleGroupId)) captions.add(r);
+        } else parts.add(new Part(address,null,true));
+    }
+    private File av(int i) { return new File(dir,"av"+i+".mp4"); }
+    int progress() {
+        if (finalizing) return 98;
+        if (transformer==null || parts.isEmpty()) return -1;
+        ProgressHolder p=new ProgressHolder();
+        int within=transformer.getProgress(p)==Transformer.PROGRESS_STATE_AVAILABLE ? p.progress : 0;
+        return (int)(95.0*(index+within/100.0)/parts.size());
+    }
+    private void next() {
+        if(cancelled)return;
+        if(index==parts.size()) {
+            transformer=null; finalizing=true;
+            work(this::assemble);
+            return;
+        }
         try {
-            exporter.start(new MediaItem.Builder().setUri(url).setMimeType(MimeTypes.APPLICATION_M3U8).build(), output.getPath());
-        } catch (RuntimeException e) { output.delete(); throw e; }
-        return exporter;
+            Part part=parts.get(index);
+            phase=part.audio==null ? "video" : "audio " + part.audio.name;
+            DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent(agent).setDefaultRequestProperties(headers);
+            DefaultAssetLoaderFactory loader=new DefaultAssetLoaderFactory(context,
+                new DefaultDecoderFactory.Builder(context).build(),Clock.DEFAULT,new DefaultMediaSourceFactory(http),new DataSourceBitmapLoader(context));
+            transformer=new Transformer.Builder(context).setAssetLoaderFactory(loader)
+                .setMuxerFactory(new InAppMuxer.Factory.Builder().build()).setMaxDelayBetweenMuxerSamplesMs(120000)
+                .addListener(new Transformer.Listener(){
+                    public void onError(Composition c,ExportResult r,ExportException e){finish("Download interrotto: "+phase+" ("+e.getErrorCodeName()+")");}
+                    public void onCompleted(Composition c,ExportResult r){index++;ui.post(VideoExport.this::next);}
+                }).build();
+            MediaItem item=new MediaItem.Builder().setUri(part.url).setMimeType(MimeTypes.APPLICATION_M3U8).build();
+            transformer.start(new EditedMediaItem.Builder(item).setRemoveVideo(part.audio!=null).setRemoveAudio(!part.keepAudio).build(),av(index).getPath());
+        } catch(RuntimeException e){finish("Download interrotto: "+phase);}
+    }
+
+    private File subtitles(Rendition r,int id) throws Exception {
+        byte[] raw=read(r.url);
+        String data=new String(raw,StandardCharsets.UTF_8);
+        if(data.trim().startsWith("#EXTM3U")) {
+            HlsMediaPlaylist media=(HlsMediaPlaylist)new HlsPlaylistParser().parse(r.url,new ByteArrayInputStream(raw));
+            if(media.segments.isEmpty())throw new IOException();
+            StringBuilder manifest=new StringBuilder("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:"+Math.max(1,(media.targetDurationUs+999999)/1000000)+"\n");
+            for(int i=0;i<media.segments.size();i++){
+                HlsMediaPlaylist.Segment seg=media.segments.get(i);
+                if(seg.fullSegmentEncryptionKeyUri!=null || seg.byteRangeLength>=0)throw new IOException();
+                Uri resource=Uri.parse(URI.create(r.url.toString()).resolve(seg.url).toString());
+                File piece=new File(dir,"sub"+id+"-"+i+".vtt");
+                java.nio.file.Files.write(piece.toPath(),read(resource));
+                if(media.segments.size()==1)return piece;
+                manifest.append("#EXTINF:").append(seg.durationUs/1000000.0).append(",\n").append(piece.getName()).append("\n");
+            }
+            File local=new File(dir,"sub"+id+".m3u8");
+            java.nio.file.Files.write(local.toPath(),manifest.append("#EXT-X-ENDLIST\n").toString().getBytes(StandardCharsets.UTF_8));
+            return local;
+        }
+        File local=new File(dir,"sub"+id+".vtt");
+        java.nio.file.Files.write(local.toPath(),raw);
+        return local;
+    }
+
+    private static String lang(Rendition r) {
+        String code=r.format.language;
+        if(code==null)return "und";
+        try {String iso=Locale.forLanguageTag(code).getISO3Language();return iso.length()==3?iso:"und";}
+        catch(MissingResourceException e){return code.length()==3?code:"und";}
+    }
+    private static void metadata(List<String> args,String key,Rendition r){
+        Collections.addAll(args,"-metadata:s:"+key,"language="+lang(r),"-metadata:s:"+key,"handler_name="+r.name,
+                "-metadata:s:"+key,"title="+r.name,"-disposition:"+key,
+                (r.format.selectionFlags&C.SELECTION_FLAG_FORCED)!=0?"forced":
+                (r.format.selectionFlags&C.SELECTION_FLAG_DEFAULT)!=0?"default":"0");
+    }
+    private void assemble() throws Exception {
+        for(int i=0;i<captions.size();i++){
+            phase="sottotitoli "+captions.get(i).name;
+            captionFiles.add(subtitles(captions.get(i),i));
+        }
+        phase="creazione MP4";
+        List<String> args=new ArrayList<>(Arrays.asList("-hide_banner","-loglevel","error","-nostdin","-y"));
+        for(int i=0;i<parts.size();i++)Collections.addAll(args,"-i",av(i).getPath());
+        for(File s:captionFiles) {
+            if(s.getName().endsWith(".m3u8"))Collections.addAll(args,"-protocol_whitelist","file","-allowed_extensions","vtt");
+            Collections.addAll(args,"-i",s.getPath());
+        }
+        Collections.addAll(args,"-map","0:v:0");
+        int audioCount=0;
+        for(int i=0;i<parts.size();i++){
+            Part p=parts.get(i);
+            if(!p.keepAudio)continue;
+            Collections.addAll(args,"-map",i+":a:0");
+            if(p.audio!=null)metadata(args,"a:"+audioCount,p.audio);
+            audioCount++;
+        }
+        for(int i=0;i<captions.size();i++){
+            Collections.addAll(args,"-map",(parts.size()+i)+":s:0");
+            metadata(args,"s:"+i,captions.get(i));
+        }
+        File output=new File(dir,"final.mp4");
+        Collections.addAll(args,"-c:v","copy","-c:a","copy","-c:s","mov_text",output.getPath());
+        if(cancelled)return;
+        FFmpegSession mux=FFmpegKit.executeWithArguments(args.toArray(new String[0]));
+        if(!ReturnCode.isSuccess(mux.getReturnCode()))throw new IOException();
+        phase="verifica tracce";
+        verify(output);
+        FFprobeSession probe=FFprobeKit.executeWithArguments(new String[]{"-v","error","-show_entries",
+                "stream=codec_type,nb_frames:stream_tags=handler_name,language","-of","json",output.getPath()});
+        JSONArray streams=new JSONObject(probe.getOutput()).getJSONArray("streams");
+        int a=0,s=0;
+        for(int i=0;i<streams.length();i++){
+            JSONObject stream=streams.getJSONObject(i);
+            String type=stream.getString("codec_type");
+            if(type.equals("video"))continue;
+            if(stream.optLong("nb_frames",0)<=0)throw new IOException();
+            if(type.equals("audio")){
+                int partIndex = parts.get(0).keepAudio ? a : a + 1;
+                Rendition r = parts.get(partIndex).audio;
+                if(r != null && !r.name.equals(stream.getJSONObject("tags").optString("handler_name")))throw new IOException();
+                a++;
+            }
+            if(type.equals("subtitle")){
+                if(!captions.get(s++).name.equals(stream.getJSONObject("tags").optString("handler_name")))throw new IOException();
+            }
+        }
+        if(a!=audioCount || s!=captions.size())throw new IOException();
+        for(int i=0;i<parts.size();i++) av(i).delete();
+        phase="salvataggio";
+        if(cancelled)return;
+        if(destination==null)publish(context,output,title);else copy(context,output,destination);
+        ui.post(()->finish(destination==null?"MP4 salvato in Download":"MP4 salvato"));
+    }
+
+    void cancel(){
+        cancelled=true;
+        if(transformer!=null)transformer.cancel();
+        if(!workerActive)finish("Download annullato");
+    }
+    private void finish(String message){
+        if(ended)return;
+        ended=true;
+        File[] files=dir.listFiles();
+        if(files!=null)for(File f:files)f.delete();
+        dir.delete();
+        if(!cancelled)done.accept(message);
     }
 
     static long verify(File file) throws IOException {
@@ -84,7 +270,7 @@ final class VideoExport {
         } finally { media.release(); }
     }
 
-    private static void publish(Context context, File file, String name) throws IOException {
+    private void publish(Context context, File file, String name) throws IOException {
         ContentValues meta = new ContentValues();
         meta.put(MediaStore.MediaColumns.DISPLAY_NAME, name + ".mp4");
         meta.put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4");
@@ -102,13 +288,16 @@ final class VideoExport {
             throw e;
         }
     }
-    private static void copy(Context context, File file, Uri uri) throws IOException {
+    private void copy(Context context, File file, Uri uri) throws IOException {
         try (InputStream input = new FileInputStream(file);
                  OutputStream out = context.getContentResolver().openOutputStream(uri)) {
                 if (out == null) throw new IOException();
                 byte[] bytes = new byte[262144];
                 int n;
-                while ((n = input.read(bytes)) != -1) out.write(bytes, 0, n);
+                while ((n = input.read(bytes)) != -1) {
+                    if(cancelled) throw new IOException("Download annullato");
+                    out.write(bytes, 0, n);
+                }
             }
     }
 }
