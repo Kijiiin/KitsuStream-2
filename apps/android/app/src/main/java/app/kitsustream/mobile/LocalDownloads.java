@@ -44,21 +44,21 @@ final class LocalDownloads {
         }catch(Exception unavailable){return false;}
     }
 
-    static JSONObject status(Context c,JSONObject request) throws Exception {
+    private static Map<Uri,String> files(Context c,JSONObject request) throws Exception {
         String kind=request.getString("kind");
         int id=request.getInt("tmdbId");
         String title=request.getString("title");
         if(id<=0 || (!"movie".equals(kind) && !"tv".equals(kind)) || title.length()>512)throw new IllegalArgumentException();
         boolean movie="movie".equals(kind);
         String prefix=kind+"/"+id;
-        Set<String> found=new HashSet<>();
+        Map<Uri,String> found=new LinkedHashMap<>();
         ContentResolver cr=c.getContentResolver();
         Map<String,?> stored=prefs(c).getAll();
         for(Map.Entry<String,?> entry:stored.entrySet()){
             if(!entry.getKey().startsWith("uri:") || !(entry.getValue() instanceof String))continue;
             String value=(String)entry.getValue();
             if((movie ? value.equals(prefix) : value.startsWith(prefix+"/")) &&
-                    available(cr,Uri.parse(entry.getKey().substring(4))))found.add(value);
+                    available(cr,Uri.parse(entry.getKey().substring(4))))found.put(Uri.parse(entry.getKey().substring(4)),value);
         }
 
         // Older builds stored no title ID. Match their original filename only in accessible download folders.
@@ -74,7 +74,7 @@ final class LocalDownloads {
                     while(cur!=null && cur.moveToNext()){
                         Uri uri=android.content.ContentUris.withAppendedId(downloads,cur.getLong(0));
                         if(!stored.containsKey("uri:"+uri) && cur.getLong(3)>0 && available(cr,uri))
-                            match(filename,cur.getString(1),movie,prefix,found);
+                            match(filename,cur.getString(1),movie,prefix,found,uri);
                     }
                 }catch(RuntimeException ignored){}
             }
@@ -86,11 +86,29 @@ final class LocalDownloads {
                     while(cur!=null && cur.moveToNext()){
                         if(cur.getLong(2)<=0 || cur.getLong(2)>until || cur.getLong(3)<=0)continue;
                         Uri uri=DocumentsContract.buildDocumentUriUsingTree(tree,cur.getString(0));
-                        if(!stored.containsKey("uri:"+uri))match(filename,cur.getString(1),movie,prefix,found);
+                        if(!stored.containsKey("uri:"+uri))match(filename,cur.getString(1),movie,prefix,found,uri);
                     }
                 }catch(RuntimeException ignored){}
             }
         }
+        return found;
+    }
+
+    static List<Uri> playable(Context c,JSONObject request) throws Exception {
+        String wanted=key(request);
+        if(wanted==null)throw new IllegalArgumentException();
+        List<Uri> copies=new ArrayList<>();
+        files(c,request).forEach((uri,value)->{
+            if(value.equals(wanted) && available(c.getContentResolver(),uri))copies.add(uri);
+        });
+        copies.sort(Comparator.comparing(Uri::toString));
+        return copies;
+    }
+
+    static JSONObject status(Context c,JSONObject request) throws Exception {
+        String prefix=request.getString("kind")+"/"+request.getInt("tmdbId");
+        boolean movie="movie".equals(request.getString("kind"));
+        Set<String> found=new HashSet<>(files(c,request).values());
         JSONArray episodes=new JSONArray();
         if(!movie)for(String value:found){
             String[] fields=value.split("/");
@@ -98,14 +116,14 @@ final class LocalDownloads {
         }
         return new JSONObject().put("movie",movie && found.contains(prefix)).put("episodes",episodes);
     }
-    private static void match(Pattern filename,String name,boolean movie,String prefix,Set<String> found){
+    private static void match(Pattern filename,String name,boolean movie,String prefix,Map<Uri,String> found,Uri uri){
         if(name==null)return;
         Matcher m=filename.matcher(name);
         if(!m.matches())return;
-        if(movie)found.add(prefix);
+        if(movie)found.put(uri,prefix);
         else try{
             int season=Integer.parseInt(m.group(1)),episode=Integer.parseInt(m.group(2));
-            if(episode>0)found.add(prefix+"/"+season+"/"+episode);
+            if(episode>0)found.put(uri,prefix+"/"+season+"/"+episode);
         }catch(NumberFormatException ignored){}
     }
 }

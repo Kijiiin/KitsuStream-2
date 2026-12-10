@@ -9,6 +9,7 @@ type Title = { kind: "movie" | "tv"; tmdbId: number; title: string };
 declare global {
   interface Window {
     kitsuOffline?: {
+      play?: (request: Title & Partial<Episode>) => Promise<void>;
       read: (title: Title) => Promise<Status>;
       subscribe: (listener: () => void) => () => void;
     };
@@ -43,22 +44,44 @@ function useDownloads(kind: Title["kind"], tmdbId: number, title: string) {
   return snapshot?.identity === identity ? snapshot.status : null;
 }
 
+function OfflineButton({ request }: { request: Title & Partial<Episode> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const play = typeof window !== "undefined" ? window.kitsuOffline?.play : undefined;
+  if (!play) return null;
+  async function open() {
+    if (!play || busy) return;
+    setBusy(true);
+    setError("");
+    try { await play(request); }
+    catch (e) { setError(e instanceof Error ? e.message : "Impossibile aprire il file."); }
+    finally { setBusy(false); }
+  }
+  return <>
+    <button type="button" className="btn btn-outline btn-sm" onClick={open} disabled={busy}
+      aria-label={request.kind === "tv" ? `Guarda offline stagione ${request.season}, episodio ${request.episode}` : "Guarda offline"}>
+      {busy ? "Apertura…" : "Guarda offline"}
+    </button>
+    {error && <span role="alert">{error}</span>}
+  </>;
+}
+
 export function MovieDownloadStatus({ tmdbId, title }: Omit<Title, "kind">) {
   const state = useDownloads("movie", tmdbId, title);
   if (!state) return null;
-  return <div><span className={state.movie ? "tag" : "muted"}>{state.movie ? "✓ Scaricato sul telefono" : "Film non scaricato"}</span></div>;
+  return <div><span className={state.movie ? "tag" : "muted"}>{state.movie ? "✓ Scaricato sul telefono" : "Film non scaricato"}</span> {state.movie && <OfflineButton request={{kind:"movie",tmdbId,title}} />}</div>;
 }
 
-const SeriesContext = createContext<Status | null>(null);
+const SeriesContext = createContext<(Status & Pick<Title, "tmdbId" | "title">) | null>(null);
 export function SeriesDownloads({ tmdbId, title, children }: Omit<Title, "kind"> & { children: ReactNode }) {
   const state = useDownloads("tv", tmdbId, title);
-  return <SeriesContext.Provider value={state}>{children}</SeriesContext.Provider>;
+  return <SeriesContext.Provider value={state && { ...state, tmdbId, title }}>{children}</SeriesContext.Provider>;
 }
 
 export function EpisodeDownloadBadge({ season, episode }: Episode) {
   const state = useContext(SeriesContext);
   if (!state?.episodes.some(e => e.season === season && e.episode === episode)) return null;
-  return <span className="tag">✓ Scaricato</span>;
+  return <><span className="tag">✓ Scaricato</span> <OfflineButton request={{kind:"tv", tmdbId:state.tmdbId, title:state.title, season, episode}} /></>;
 }
 
 export function SeriesDownloadSummary() {

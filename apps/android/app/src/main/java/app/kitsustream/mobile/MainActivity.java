@@ -226,6 +226,9 @@ public final class MainActivity extends Activity {
             homeChannel = reply;
             Object value = null;
             switch (request.getString("method")) {
+                case "offlinePlay":
+                    launchOffline(args.getJSONObject(0),reply,id);
+                    return;
                 case "downloadStatus":
                     JSONObject lookup=args.getJSONObject(0);
                     final long queryId=id;
@@ -346,6 +349,42 @@ public final class MainActivity extends Activity {
     private long downloadId;
     private String downloadTitle;
     private String downloadKey;
+    private void launchOffline(JSONObject request, JavaScriptReplyProxy reply, long id) {
+        network.execute(()->{
+            try {
+                java.util.List<Uri> copies=LocalDownloads.playable(this,request);
+                if(copies.isEmpty())throw new java.io.FileNotFoundException();
+                String title=request.getString("title");
+                if("tv".equals(request.optString("kind"))) title+=String.format(java.util.Locale.ROOT,
+                        " · S%02dE%02d",request.getInt("season"),request.getInt("episode"));
+                final String label=title;
+                String[] names=new String[copies.size()];
+                for(int i=0;i<names.length;i++){
+                    String name="Copia "+(i+1);
+                    try(android.database.Cursor row=getContentResolver().query(copies.get(i),new String[]{"_display_name","_size"},null,null,null)){
+                        if(row!=null && row.moveToFirst())name=row.getString(0)+" · "+android.text.format.Formatter.formatShortFileSize(this,row.getLong(1));
+                    }catch(RuntimeException ignored){}
+                    names[i]=name;
+                }
+                ui.post(()->{
+                    if(isFinishing() || isDestroyed())return;
+                    java.util.function.IntConsumer play=index->{
+                        android.content.Intent intent=new android.content.Intent(this,OfflinePlayerActivity.class);
+                        intent.setData(copies.get(index)).putExtra("title",label);
+                        startActivity(intent);
+                    };
+                    if(copies.size()==1)play.accept(0);
+                    else new android.app.AlertDialog.Builder(this).setTitle("Scegli la copia da guardare")
+                            .setItems(names,(dialog,index)->play.accept(index)).setNegativeButton("Annulla",null).show();
+                    sendDownloadResult(reply,id,null,null);
+                });
+            }catch(Exception e){ui.post(()->{
+                sendDownloadResult(reply,id,null,"File non disponibile sul telefono.");
+                downloadChanged.run();
+            });}
+        });
+    }
+
     private void sendDownloadResult(JavaScriptReplyProxy reply,long id,JSONObject state,String error){
         try {reply.postMessage(object("id",id,"value",state,"error",error).toString());}
         catch(RuntimeException ignored){}

@@ -33,6 +33,7 @@
   }
 
   window.kitsuOffline = {
+    play: (request) => send("offlinePlay", [request]),
     read: (request) => send("downloadStatus", [request]),
     subscribe: (listener) => subscribe("downloads", listener),
   };
