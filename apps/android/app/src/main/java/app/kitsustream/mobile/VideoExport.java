@@ -35,9 +35,13 @@ final class VideoExport {
     private final Set<Integer> completed = new HashSet<>();
     private int parallelism = 2;
     private volatile boolean cancelled;
+    private volatile boolean retaining,committed;
+    private boolean retryable;
+    private androidx.media3.datasource.cache.SimpleCache segmentCache;
+    private int workers;
 
     private boolean finalizing;
-    private boolean workerActive;
+
     private boolean ended;
     private String downloadKey;
     private Set<String> audioSelection, subtitleSelection;
@@ -52,17 +56,17 @@ final class VideoExport {
     }
 
     private VideoExport(Context context, String url, String agent, Map<String,String> headers,
-                        String title, Uri destination, java.util.function.Consumer<String> done) throws IOException {
+                        String title, Uri destination, String token, java.util.function.Consumer<String> done) throws IOException {
         this.context = context; this.url = url; this.agent = agent; this.headers = headers;
         this.title = title; this.destination = destination; this.done = done;
         ui = new Handler(context.getMainLooper());
-        dir = new File(context.getCacheDir(), "mp4-" + UUID.randomUUID());
-        if (!dir.mkdir()) throw new IOException();
+        dir = directory(context,token);
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException();
     }
     static VideoExport start(Context context, String url, String agent, Map<String,String> headers,
-                             String title, String key, Uri destination, ArrayList<String> audio, ArrayList<String> subtitles, java.util.function.Consumer<String> done) throws IOException {
-        VideoExport job = new VideoExport(context,url,agent,headers,title,destination,done);
-        job.downloadKey=key;
+                             String title, String key, Uri destination, ArrayList<String> audio, ArrayList<String> subtitles, String token, boolean resumed, java.util.function.Consumer<String> done) throws IOException {
+        VideoExport job = new VideoExport(context,url,agent,headers,title,destination,token,done);
+        job.downloadKey=key;job.retryable=resumed;
         if(key!=null){
             String[] parts=key.split("/");
             if(parts.length==2 || parts.length==4)new Thread(()->{
@@ -72,18 +76,20 @@ final class VideoExport {
         }
         job.audioSelection = new LinkedHashSet<>(audio);
         job.subtitleSelection = new LinkedHashSet<>(subtitles);
-        job.work(() -> { job.plan(); job.ui.post(job::next); });
+        job.work(() -> { job.plan();
+            if(!job.cancelled)job.segmentCache=new androidx.media3.datasource.cache.SimpleCache(new File(job.dir,"segments"),new androidx.media3.datasource.cache.NoOpCacheEvictor());
+            job.ui.post(job::next); });
         return job;
     }
     interface Task { void run() throws Exception; }
     private void work(Task task) {
-        workerActive = true;
+        workers++;
         new Thread(() -> {
             try { task.run(); }
-            catch (Exception e) { ui.post(() -> finish("Download non completato: " + phase)); }
+            catch (Exception e) { ui.post(() -> {if(!cancelled)finish("Download non completato: " + phase);}); }
             finally { ui.post(() -> {
-                workerActive = false;
-                if (cancelled) finish("Download annullato");
+                workers--;
+                if (cancelled && workers==0) finish("Download annullato");
             }); }
         },"KitsuMP4").start();
     }
@@ -155,7 +161,8 @@ final class VideoExport {
                 .setUserAgent(agent).setDefaultRequestProperties(headers);
         DefaultAssetLoaderFactory loader = new DefaultAssetLoaderFactory(context,
                 new DefaultDecoderFactory.Builder(context).build(), Clock.DEFAULT,
-                new DefaultMediaSourceFactory(http), new DataSourceBitmapLoader(context));
+                new DefaultMediaSourceFactory(new androidx.media3.datasource.cache.CacheDataSource.Factory()
+                    .setCache(segmentCache).setUpstreamDataSourceFactory(http)), new DataSourceBitmapLoader(context));
         PartListener listener = new PartListener(slot);
         listener.task = new Transformer.Builder(context).setAssetLoaderFactory(loader)
                 .setMuxerFactory(new InAppMuxer.Factory.Builder().build())
@@ -268,6 +275,7 @@ final class VideoExport {
         FFmpegSession mux=FFmpegKit.executeWithArguments(args.toArray(new String[0]));
         if(!ReturnCode.isSuccess(mux.getReturnCode()))throw new IOException();
         phase="verifica tracce";
+        if(cancelled)return;
         verify(output);
         FFprobeSession probe=FFprobeKit.executeWithArguments(new String[]{"-v","error","-show_entries",
                 "stream=codec_type,nb_frames:stream_tags=handler_name,language","-of","json",output.getPath()});
@@ -299,30 +307,56 @@ final class VideoExport {
                     android.provider.DocumentsContract.getTreeDocumentId(destination));
             Uri created = android.provider.DocumentsContract.createDocument(context.getContentResolver(), parent,"video/mp4",title+".mp4");
             if(created==null) throw new IOException();
-            try { copy(context,output,created); saved=created; }
+            try { copy(context,output,created);commitOutput();saved=created; }
             catch(IOException | RuntimeException e) {
                 android.provider.DocumentsContract.deleteDocument(context.getContentResolver(),created);
                 throw e;
             }
-        } else {copy(context,output,destination);saved=destination;}
+        } else {
+            // A document selected with CREATE_DOCUMENT can already exist. Finish its write atomically from the UI.
+            commitOutput();copy(context,output,destination);saved=destination;
+        }
         LocalDownloads.record(context,downloadKey,saved);
         ui.post(()->finish(destination==null?"MP4 salvato in Download":"MP4 salvato"));
     }
 
-    void cancel(){
-        cancelled=true;
-        stopParts();
-        if(!workerActive)finish("Download annullato");
+    private synchronized void commitOutput() throws IOException{
+        if(cancelled)throw new IOException("Download interrotto");
+        committed=true;
+    }
+    boolean canControl(){return !ended && !committed && !cancelled;}
+    synchronized boolean interrupt(boolean keep){
+        if(!canControl())return false;
+        retaining=keep;cancelled=true;stopParts();
+        if(workers==0)finish("Download annullato");
+        return true;
+    }
+    static File directory(Context context,String token){
+        return new File(context.getFilesDir(),"transfer-"+UUID.fromString(token).toString());
+    }
+    static void discard(Context context,String token){
+        clearDirectory(directory(context,token),false);
+    }
+    private static void clearDirectory(File directory,boolean retain){
+        // Only the private job UUID directory is accepted by callers.
+        File[] files=directory.listFiles();
+        if(files!=null)for(File file:files){
+            if(file.getName().equals("segments")){
+                if(!retain)androidx.media3.datasource.cache.SimpleCache.delete(file,null);
+            }else if(file.isFile())file.delete();
+        }
+        if(!retain)directory.delete();
     }
     private void finish(String message){
         if(ended)return;
         ended=true;
-        File[] files=dir.listFiles();
-        if(files!=null)for(File f:files)f.delete();
-        dir.delete();
-        if(!cancelled)done.accept(message);
+        if(segmentCache!=null)segmentCache.release();
+        if(retryable && !cancelled && !committed && (message.startsWith("Download non completato") || message.startsWith("Download interrotto"))){
+            clearDirectory(dir,true);done.accept("Ripresa non riuscita · download in pausa");return;
+        }
+        clearDirectory(dir,retaining);
+        done.accept(retaining?"Download in pausa":cancelled?"Download annullato":message);
     }
-
     static long verify(File file) throws IOException {
         android.media.MediaExtractor media = new android.media.MediaExtractor();
         try {
@@ -358,6 +392,7 @@ final class VideoExport {
         if (uri == null) throw new IOException();
         try {
             copy(context, file, uri);
+            commitOutput();
             meta.clear();
             meta.put(MediaStore.MediaColumns.IS_PENDING, 0);
             if (context.getContentResolver().update(uri, meta, null, null) != 1) throw new IOException();

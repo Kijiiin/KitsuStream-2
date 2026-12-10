@@ -24,6 +24,8 @@ public final class DownloadsActivity extends Activity {
     private OfflineCatalog catalog;
     private LinearLayout page,body;
     private String selected;
+    private LinearLayout transferPanel;
+    private boolean deleting;
     private boolean partial;
     private final Map<String,List<Entry>> groups=new LinkedHashMap<>();
     private final android.util.LruCache<String,android.graphics.Bitmap> images=new android.util.LruCache<>(12);
@@ -35,10 +37,12 @@ public final class DownloadsActivity extends Activity {
 
     static final class Entry {
         final Uri uri;
-        final String label,identity,series;
+        final String label,identity,series,filename;
+        long bytes=-1;
+        Uri deleteUri;
         final int season,episode;
         Entry(Uri uri, String name, String identity) {
-            this.uri = uri;this.identity=identity;
+            this.uri = uri;this.identity=identity;this.filename=name;this.deleteUri=uri;
             String title = name.replaceFirst("(?i)\\.mp4$", "");
             Matcher ep = EPISODE.matcher(title);
             boolean numbered=ep.matches();
@@ -71,6 +75,7 @@ public final class DownloadsActivity extends Activity {
     }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        DownloadService.restorePaused(this);
         catalog=new OfflineCatalog(this);
         selected=state==null?null:state.getString("selected");
         page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setBackgroundColor(0xff14111d);
@@ -94,6 +99,7 @@ public final class DownloadsActivity extends Activity {
     }
     private void render(){
         page.removeAllViews();
+        transferPanel=null;
         LinearLayout nav=new LinearLayout(this);nav.setGravity(android.view.Gravity.CENTER_VERTICAL);page.addView(nav);
         button(nav,"‹",v->back()).setContentDescription(selected==null?"Indietro":"Torna a Scaricati");
         nav.addView(text("KitsuStream",20,true));body=new LinearLayout(this);body.setOrientation(1);
@@ -101,13 +107,14 @@ public final class DownloadsActivity extends Activity {
             ScrollView scroll=new ScrollView(this);scroll.addView(body);page.addView(scroll);detail(groups.get(selected));return;
         }
         page.addView(text("Scaricati",31,true));
+        transferPanel=new LinearLayout(this);transferPanel.setOrientation(1);page.addView(transferPanel);updateTransfer();
         LinearLayout actions=new LinearLayout(this);page.addView(actions);
         button(actions,"Scegli cartella",v->pick());folders=button(actions,"Cartelle",v->manage());
         folders.setEnabled(!settings().getAll().isEmpty());
         status=text("",14,false);page.addView(status);
         int films=0;
         for(List<Entry> g:groups.values())if(OfflineCatalog.kind(g.get(0)).equals("movie"))films++;
-        String counts=films+" film · "+(groups.size()-films)+" serie TV";
+        String counts=films+" film · "+(groups.size()-films)+" serie TV · "+size(entries);
         status.setText((groups.isEmpty()?"Nessun video. Scegli la cartella degli MP4.":counts)+(partial?" · Verifica l’accesso alle cartelle.":""));
         GridView grid=new GridView(this);grid.setNumColumns(2);grid.setHorizontalSpacing(dp(12));grid.setVerticalSpacing(dp(14));
         grid.setPadding(0,dp(12),0,dp(12));page.addView(grid,new LinearLayout.LayoutParams(-1,0,1));
@@ -121,6 +128,7 @@ public final class DownloadsActivity extends Activity {
                 card.addView(poster(key,name(data,first.series)),-1,width*3/2);
                 card.addView(text(name(data,first.series),16,true));int count=episodeCount(list);
                 card.addView(text(first.episode>0?"Serie TV · "+count+(count==1?" episodio":" episodi"):"Film",13,false));
+                card.addView(text(size(list),13,false));
                 return card;
             }
         });
@@ -164,6 +172,7 @@ public final class DownloadsActivity extends Activity {
         if(!tv){
             Button play=button(body,"▶  "+playbackLabel(files),v->playCopies(files));
             play.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xffe5ccff));play.setTextColor(0xff27163a);
+            removeButton(body,"Elimina film · "+size(files),title,files);
             String overview=data.optString("overview");if(!overview.isEmpty())body.addView(text(overview,15,false));
         }else{
             TreeMap<Integer,TreeMap<Integer,List<Entry>>> seasons=new TreeMap<>();
@@ -188,18 +197,89 @@ public final class DownloadsActivity extends Activity {
                     progress.setMax(total);progress.setProgress(count);progress.setProgressTintList(android.content.res.ColorStateList.valueOf(0xffe5ccff));body.addView(progress);
                     body.addView(text(count==total?"Stagione completa":"Mancano "+(total-count)+" episodi",13,false));
                 }
+                List<Entry> seasonFiles=new ArrayList<>();
+                for(List<Entry> copies:s.getValue().values())seasonFiles.addAll(copies);
+                removeButton(body,"Elimina stagione · "+size(seasonFiles),title+" · "+label,seasonFiles);
                 if(collapsed.contains(section))continue;
                 for(Map.Entry<Integer,List<Entry>> episode:s.getValue().entrySet()){
                     String n=catalog.episodeName(key,season,episode.getKey());String desc="E"+String.format(Locale.ROOT,"%02d",episode.getKey())+(n.isEmpty()?"":"  ·  "+n);
                     String action=playbackLabel(episode.getValue());
                     String row=action.equals("Guarda offline")?desc:desc+"\n"+action;
-                    Button b=button(body,"▶   "+row,v->playCopies(episode.getValue()));b.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);
+                    LinearLayout actions=new LinearLayout(this);actions.setGravity(android.view.Gravity.CENTER_VERTICAL);body.addView(actions);
+                    Button b=button(actions,"▶   "+row+"\n"+size(episode.getValue()),v->playCopies(episode.getValue()));
+                    b.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+                    Button del=removeButton(actions,"Elimina",title+" · "+label+" · "+desc,episode.getValue());
+                    del.setContentDescription("Elimina "+desc);b.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);
                     b.setContentDescription(action+" · "+desc);
                 }
             }
         }
         if(!OfflineCatalog.known(key))button(body,"Associa al catalogo",v->match(first));
     }
+    private String size(List<Entry> files){
+        return DownloadSpace.describe(files,item->item.bytes,bytes->android.text.format.Formatter.formatShortFileSize(this,bytes));
+    }
+    private Button removeButton(LinearLayout parent,String label,String title,List<Entry> items){
+        Button b=button(parent,label,v->confirmRemoval(title,new ArrayList<>(items)));
+        b.setEnabled(!deleting);b.setTextColor(0xffffc1ba);return b;
+    }
+    private void confirmRemoval(String title,List<Entry> items){
+        if(deleting || items.isEmpty())return;
+        StringBuilder list=new StringBuilder(title).append("\n").append(items.size()).append(" file · ").append(size(items));
+        for(int i=0;i<Math.min(items.size(),4);i++)list.append("\n").append(items.get(i).filename);
+        if(items.size()>4)list.append("\n… e altri ").append(items.size()-4);
+        new AlertDialog.Builder(this).setTitle("Eliminare dal telefono?").setMessage(list)
+            .setNegativeButton("Annulla",null).setPositiveButton("Elimina",(d,w)->deleteFiles(items)).show();
+    }
+    private void deleteFiles(List<Entry> files){
+        if(deleting)return;
+        deleting=true;generation++;if(scan!=null)scan.cancel(true);
+        worker.execute(()->{
+            Set<Uri> removed=new HashSet<>();
+            SharedPreferences.Editor index=getSharedPreferences("offline-files-v1",0).edit();
+            for(Entry item:DownloadSpace.removeConfirmed(files,this::deleteFileItem)){
+                removed.add(item.uri);index.remove("uri:"+item.uri);index.remove("uri:"+item.deleteUri);
+            }
+            index.apply();
+            runOnUiThread(()->{
+                if(isDestroyed())return;
+                deleting=false;entries.removeIf(e->removed.contains(e.uri));regroup();
+                if(selected!=null && !groups.containsKey(selected))selected=null;
+                render();refresh();
+                int failed=files.size()-removed.size();
+                if(failed>0)new AlertDialog.Builder(this).setTitle("Eliminati "+removed.size()+" file su "+files.size())
+                    .setMessage("Verifica che i file siano ancora presenti. Se la cartella è in sola lettura, selezionala di nuovo concedendo la scrittura.")
+                    .setNeutralButton("Scegli cartella",(d,w)->pick()).setPositiveButton("Chiudi",null).show();
+                else Toast.makeText(this,"File eliminati: "+removed.size(),Toast.LENGTH_SHORT).show();
+            });
+        });
+    }
+    private boolean deleteFileItem(Entry item){
+        Uri uri=item.deleteUri;
+        boolean doc=DocumentsContract.isDocumentUri(this,uri);
+        if(!doc && !"media".equals(uri.getAuthority()))return false;
+        try(Cursor row=getContentResolver().query(uri,new String[]{"_display_name","mime_type"},null,null,null)){
+            if(row==null || !row.moveToFirst() || !item.filename.equals(row.getString(0))
+                    || Document.MIME_TYPE_DIR.equals(row.getString(1)))return false;
+        }catch(RuntimeException unavailable){return false;}
+        try{return doc?DocumentsContract.deleteDocument(getContentResolver(),uri):getContentResolver().delete(uri,null,null)==1;}
+        catch(Exception unavailable){return false;}
+    }
+    private void updateTransfer(){
+        if(transferPanel==null)return;
+        transferPanel.removeAllViews();
+        if(DownloadService.status==null)return;
+        transferPanel.addView(text(DownloadService.activeTitle+" · "+DownloadService.status,14,true));
+        LinearLayout row=new LinearLayout(this);transferPanel.addView(row);
+        button(row,DownloadService.paused?"Riprendi":"Pausa",v->DownloadService.command(this,DownloadService.paused?"resume":"pause")).setEnabled(DownloadService.canPause);
+        button(row,"Annulla download",v->confirmCancel(DownloadService.token)).setEnabled(DownloadService.canCancel);
+    }
+    private void confirmCancel(String token){
+        if(token==null || !token.equals(DownloadService.token) || !DownloadService.canCancel)return;
+        new AlertDialog.Builder(this).setTitle("Annullare il download?").setMessage(DownloadService.activeTitle+" · I dati temporanei verranno eliminati.")
+            .setNegativeButton("Continua",null).setPositiveButton("Annulla download",(d,w)->{if(token.equals(DownloadService.token))DownloadService.command(this,"cancel");}).show();
+    }
+    private final Runnable transferChanged=()->{updateTransfer();if(DownloadService.status==null && !deleting)refresh();};
     private void match(Entry entry){
         String old=selected;
         worker.execute(()->{
@@ -234,7 +314,7 @@ public final class DownloadsActivity extends Activity {
     @Override public void onBackPressed(){back();}
     @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putString("selected",selected);}    private void pick() {
         Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-        picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         startActivityForResult(picker,PICK_FOLDER);
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
@@ -242,7 +322,7 @@ public final class DownloadsActivity extends Activity {
         if(request!=PICK_FOLDER || result!=RESULT_OK || data==null || data.getData()==null)return;
         Uri tree = data.getData();
         try {
-            getContentResolver().takePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getContentResolver().takePersistableUriPermission(tree,data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION));
             String name = DocumentsContract.getTreeDocumentId(tree);
             settings().edit().putString(tree.toString(),name).apply();
         } catch(RuntimeException e) { Toast.makeText(this,"Accesso alla cartella non disponibile",Toast.LENGTH_LONG).show(); }
@@ -258,7 +338,12 @@ public final class DownloadsActivity extends Activity {
                 .setPositiveButton("Escludi",(dialog,which)->{settings().edit().remove(keys.get(i)).apply();refresh();}).show())
             .setPositiveButton("Aggiorna",(d,i)->refresh()).setNegativeButton("Chiudi",null).show();
     }
-    @Override protected void onResume() { super.onResume(); refresh(); }
+    @Override protected void onResume() { super.onResume(); DownloadService.libraryChange=transferChanged;updateTransfer();if(!deleting)refresh();
+        String resume=getIntent().getStringExtra("resumeDownload");getIntent().removeExtra("resumeDownload");
+        if(resume!=null && resume.equals(DownloadService.token) && DownloadService.paused)DownloadService.command(this,"resume");
+        String cancel=getIntent().getStringExtra("confirmCancel");getIntent().removeExtra("confirmCancel");if(cancel!=null)confirmCancel(cancel);
+    }
+    @Override protected void onPause(){if(DownloadService.libraryChange==transferChanged)DownloadService.libraryChange=null;super.onPause();}
     @Override protected void onDestroy() { generation++; worker.shutdownNow(); super.onDestroy(); }
     private void refresh() {
         int token = ++generation;
@@ -297,15 +382,15 @@ public final class DownloadsActivity extends Activity {
                 if(!record.getKey().startsWith("uri:"))continue;
                 Uri uri=Uri.parse(record.getKey().substring(4));
                 try(Cursor c=context.getContentResolver().query(uri,new String[]{"_display_name","_size"},null,null,null)){
-                    if(c!=null && c.moveToFirst() && (c.isNull(1)||c.getLong(1)!=0))add(context,found,uri,c.getString(0),String.valueOf(record.getValue()));
+                    if(c!=null && c.moveToFirst() && (c.isNull(1)||c.getLong(1)!=0))add(context,found,uri,c.getString(0),String.valueOf(record.getValue()),c.isNull(1)?-1:c.getLong(1));
                 }catch(RuntimeException ignored){}
             }
             // Older versions could create unindexed app-owned MP4s in public Downloads.
             if(android.os.Build.VERSION.SDK_INT>=30){
                 Uri base=android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;
-                try(Cursor c=context.getContentResolver().query(base,new String[]{"_id","_display_name"},
+                try(Cursor c=context.getContentResolver().query(base,new String[]{"_id","_display_name","_size"},
                         "owner_package_name=? AND is_pending=0 AND _size>0",new String[]{context.getPackageName()},null)){
-                    while(c!=null && c.moveToNext())add(context,found,android.content.ContentUris.withAppendedId(base,c.getLong(0)),c.getString(1),"");
+                    while(c!=null && c.moveToNext())add(context,found,android.content.ContentUris.withAppendedId(base,c.getLong(0)),c.getString(1),"",c.isNull(2)?-1:c.getLong(2));
                 }catch(RuntimeException ignored){}
             }
             boolean partial=false;
@@ -330,13 +415,13 @@ public final class DownloadsActivity extends Activity {
                 while(c.moveToNext()){
                     if(Thread.currentThread().isInterrupted())return false;
                     if(Document.MIME_TYPE_DIR.equals(c.getString(2)))pending.addLast(c.getString(0));
-                    else if(c.isNull(3)||c.getLong(3)!=0)add(context,found,DocumentsContract.buildDocumentUriUsingTree(tree,c.getString(0)),c.getString(1),"");
+                    else if(c.isNull(3)||c.getLong(3)!=0)add(context,found,DocumentsContract.buildDocumentUriUsingTree(tree,c.getString(0)),c.getString(1),"",c.isNull(3)?-1:c.getLong(3));
                 }
             }catch(RuntimeException ignored){complete=false;}
         }
         return complete;
     }
-    private static void add(android.content.Context context,Map<String,Entry> found,Uri uri,String name,String identity){
+    private static void add(android.content.Context context,Map<String,Entry> found,Uri uri,String name,String identity,long bytes){
         if(name==null || !name.toLowerCase(Locale.ROOT).endsWith(".mp4"))return;
         Uri canonical=uri;
         if(DocumentsContract.isDocumentUri(context,uri)){
@@ -350,6 +435,14 @@ public final class DownloadsActivity extends Activity {
             String volume=canonical.getPathSegments().get(0);
             id="media/"+("external".equals(volume)?"external_primary":volume)+"/"+canonical.getLastPathSegment();
         }
-        found.putIfAbsent(id,new Entry(uri,name,identity));
+        Entry item=found.get(id);
+        if(item==null){item=new Entry(uri,name,identity);found.put(id,item);}
+        if(bytes>=0)item.bytes=bytes;
+        else if(item.bytes<0){
+            try(android.os.ParcelFileDescriptor fd=context.getContentResolver().openFileDescriptor(uri,"r")){
+                if(fd!=null)item.bytes=fd.getStatSize();
+            }catch(Exception ignored){}
+        }
+        if(DocumentsContract.isDocumentUri(context,uri) && context.checkUriPermission(uri,android.os.Process.myPid(),android.os.Process.myUid(),Intent.FLAG_GRANT_WRITE_URI_PERMISSION)==android.content.pm.PackageManager.PERMISSION_GRANTED)item.deleteUri=uri;
     }
 }

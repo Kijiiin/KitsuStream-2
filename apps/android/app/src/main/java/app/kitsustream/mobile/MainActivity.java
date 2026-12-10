@@ -100,6 +100,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         LocalDownloads.initialize(this);
+        DownloadService.restorePaused(this);
         pipSupported = getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE);
         getWindow().setBackgroundDrawable(new ColorDrawable(PlayerControls.BACKGROUND));
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);

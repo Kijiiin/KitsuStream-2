@@ -4,111 +4,155 @@ import android.app.*;
 import android.content.Context;
 import android.content.Intent;
 import android.os.*;
-import androidx.media3.transformer.ProgressHolder;
-import androidx.media3.transformer.Transformer;
-import java.util.HashMap;
-import java.util.Map;
+import java.util.*;
 
 public final class DownloadService extends Service {
-    private static final String CHANNEL = "mp4_downloads";
-    private static final int NOTICE = 781;
-    // The activity and service share the main looper. Observe only while visible.
-    static String status;
-    static Runnable onChange;
-    private static void update(String text) {
-        status = text;
-        if (onChange != null) onChange.run();
+    private static final String CHANNEL="mp4_downloads";
+    private static final int NOTICE=781;
+    static String status,token,activeTitle="";
+    static boolean paused,canPause,canCancel;
+    static Runnable onChange,libraryChange;
+    private static void update(String value){
+        status=value;
+        if(onChange!=null)onChange.run();
+        if(libraryChange!=null)libraryChange.run();
     }
-
-    static void start(Context context, String url, String agent, Map<String,String> headers,
-                      String title, String key, android.net.Uri destination, java.util.ArrayList<String> audio, java.util.ArrayList<String> subtitles) {
-        if (status != null) return;
-        Bundle options = new Bundle();
-        headers.forEach(options::putString);
-        Intent job = new Intent(context, DownloadService.class).putExtra("playlist", url)
-                .putExtra("agent", agent).putExtra("key",key).putExtra("headers", options).putExtra("title", title)
-                .putStringArrayListExtra("audio",audio).putStringArrayListExtra("subtitles",subtitles).setData(destination);
+    static void restorePaused(Context c){
+        if(status!=null)return;
+        Intent saved=PausedDownload.read(c);
+        if(saved==null)return;
+        token=saved.getStringExtra("token");activeTitle=saved.getStringExtra("title");
+        paused=true;canPause=true;canCancel=true;update("Download in pausa");
+    }
+    static void command(Context c,String action){
+        if(token==null)return;
+        Intent intent=new Intent(c,DownloadService.class).setAction(action).putExtra("token",token);
+        if(action.equals("resume"))c.startForegroundService(intent);
+        else c.startService(intent);
+    }
+    static void start(Context c,String url,String agent,Map<String,String> headers,String title,String key,
+                      android.net.Uri destination,ArrayList<String> audio,ArrayList<String> subtitles){
+        restorePaused(c);if(status!=null)throw new IllegalStateException("Download già presente");
+        Bundle options=new Bundle();headers.forEach(options::putString);
+        token=UUID.randomUUID().toString();activeTitle=title;paused=false;canPause=false;canCancel=false;
+        Intent job=new Intent(c,DownloadService.class).putExtra("playlist",url).putExtra("agent",agent)
+            .putExtra("key",key).putExtra("headers",options).putExtra("token",token).putExtra("title",title)
+            .putStringArrayListExtra("audio",audio).putStringArrayListExtra("subtitles",subtitles).setData(destination);
         update("Avvio download…");
-        try { context.startForegroundService(job); }
-        catch (RuntimeException e) { update(null); throw e; }
+        try{c.startForegroundService(job);}catch(RuntimeException e){token=null;update(null);throw e;}
     }
 
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private final ProgressHolder progress = new ProgressHolder();
+    private final Handler handler=new Handler(Looper.getMainLooper());
     private VideoExport exporter;
+    private Intent currentJob;
     private NotificationManager notices;
     private PowerManager.WakeLock cpu;
-    private String title;
+    private String stopping;
     private boolean finished;
-    private final Runnable tick = new Runnable() {
-        public void run() {
-            if (finished || exporter == null) return;
-            int percent = exporter.progress();
-            boolean measured = percent >= 0;
-            String text = measured ? "Download " + percent + "%" : "Download in corso…";
-            if (percent == 98) text = "Preparazione MP4…";
-            if (!text.equals(status)) {
-                update(text);
-                notices.notify(NOTICE, notification(text, true, measured ? percent : -1));
+    private int percent=-1;
+    private final Runnable tick=new Runnable(){
+        public void run(){
+            if(finished || exporter==null || stopping!=null)return;
+            percent=exporter.progress();
+            boolean enabled=exporter.canControl();
+            String text=percent==98?"Preparazione MP4…":percent<0?"Download in corso…":"Download "+percent+"%";
+            if(!enabled)text="Salvataggio MP4…";
+            if(!text.equals(status) || canPause!=enabled){
+                canPause=enabled;canCancel=enabled;update(text);notices.notify(NOTICE,notice(text,true));
             }
-            handler.postDelayed(this, 1000);
+            handler.postDelayed(this,800);
         }
     };
-
-    @Override public int onStartCommand(Intent job, int flags, int startId) {
-        if (exporter != null) return START_NOT_STICKY;
-        if (job == null) { stopSelf(); return START_NOT_STICKY; }
-        title = job.getStringExtra("title");
-        notices = getSystemService(NotificationManager.class);
-        notices.createNotificationChannel(new NotificationChannel(CHANNEL, "Download video", NotificationManager.IMPORTANCE_LOW));
-        try {
-            startForeground(NOTICE, notification("Avvio download…", true, -1));
-            cpu = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "KitsuStream:MP4");
-            cpu.acquire(6 * 60 * 60 * 1000L);
-            Map<String,String> headers = new HashMap<>();
-            Bundle options = job.getBundleExtra("headers");
-            if (options != null) for (String key : options.keySet()) headers.put(key, options.getString(key));
-            exporter = VideoExport.start(getApplicationContext(), job.getStringExtra("playlist"), job.getStringExtra("agent"),
-                    headers, title, job.getStringExtra("key"), job.getData(), job.getStringArrayListExtra("audio"), job.getStringArrayListExtra("subtitles"), this::finish);
+    @Override public void onCreate(){
+        super.onCreate();notices=getSystemService(NotificationManager.class);
+        notices.createNotificationChannel(new NotificationChannel(CHANNEL,"Download video",NotificationManager.IMPORTANCE_LOW));
+    }
+    @Override public int onStartCommand(Intent intent,int flags,int startId){
+        restorePaused(this);
+        if(intent==null){if(exporter==null)stopSelf();return START_NOT_STICKY;}
+        String action=intent.getAction(),id=intent.getStringExtra("token");
+        if(id==null || (token!=null && !token.equals(id))){if(exporter==null)stopSelf();return START_NOT_STICKY;}
+        if("pause".equals(action) || "cancel".equals(action)){
+            if(exporter!=null && stopping==null && exporter.canControl()){
+                boolean keep="pause".equals(action);
+                if(keep && !PausedDownload.save(this,currentJob))return START_NOT_STICKY;
+                stopping=action;canPause=false;canCancel=false;
+                update(keep?"Sospensione…":"Annullamento…");
+                if(!exporter.interrupt(keep)){stopping=null;if(keep)PausedDownload.clear(this);handler.post(tick);}
+            }else if(exporter==null && paused && "cancel".equals(action)){
+                VideoExport.discard(this,id);finish("Download annullato");
+            }else if(exporter==null)stopSelf();
+            return START_NOT_STICKY;
+        }
+        if(exporter!=null && !finished)return START_NOT_STICKY;
+        if("resume".equals(action)){
+            intent=PausedDownload.read(this);
+            if(intent==null || !id.equals(intent.getStringExtra("token"))){stopSelf();return START_NOT_STICKY;}
+        }else if(action!=null || paused){stopSelf();return START_NOT_STICKY;}
+        finished=false;stopping=null;currentJob=intent;token=id;activeTitle=intent.getStringExtra("title");
+        paused=false;canPause=false;canCancel=false;percent=-1;
+        update("Avvio download…");
+        try{
+            startForeground(NOTICE,notice(status,true));
+            cpu=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"KitsuStream:MP4");
+            cpu.acquire(6*60*60*1000L);
+            Map<String,String> headers=new HashMap<>();Bundle b=intent.getBundleExtra("headers");
+            if(b!=null)for(String key:b.keySet())headers.put(key,b.getString(key));
+            exporter=VideoExport.start(getApplicationContext(),intent.getStringExtra("playlist"),intent.getStringExtra("agent"),
+                headers,activeTitle,intent.getStringExtra("key"),intent.getData(),intent.getStringArrayListExtra("audio"),
+                intent.getStringArrayListExtra("subtitles"),id,"resume".equals(action),this::finish);
             handler.post(tick);
-        } catch (Exception e) { finish("Impossibile iniziare il download"); }
+        }catch(Exception e){finish("Impossibile iniziare il download");}
         return START_NOT_STICKY;
     }
-
-    private Notification notification(String text, boolean ongoing, int percent) {
-        Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
-        Notification.Builder builder = new Notification.Builder(this, CHANNEL)
-                .setSmallIcon(ongoing ? android.R.drawable.stat_sys_download : android.R.drawable.stat_sys_download_done)
-                .setContentTitle(title).setContentText(text).setOngoing(ongoing).setOnlyAlertOnce(true)
-                .setAutoCancel(!ongoing).setShowWhen(false);
-        if (launch != null) builder.setContentIntent(PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE));
-        if (ongoing) builder.setProgress(100, Math.max(0, percent), percent < 0);
-        if (Build.VERSION.SDK_INT >= 31) builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
-        return builder.build();
+    private PendingIntent library(String action){
+        Intent i=new Intent(this,DownloadsActivity.class);
+        if(action!=null)i.putExtra(action,token);
+        i.setAction((action==null?"library":action)+"."+token);
+        return PendingIntent.getActivity(this,0,i,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
     }
-
-    private void finish(String message) {
-        if (finished) return;
-        finished = true;
-        handler.removeCallbacks(tick);
+    private Notification notice(String text,boolean active){
+        Notification.Builder b=new Notification.Builder(this,CHANNEL)
+            .setSmallIcon(active?android.R.drawable.stat_sys_download:android.R.drawable.stat_sys_download_done)
+            .setContentTitle(activeTitle).setContentText(text).setOngoing(active).setOnlyAlertOnce(true)
+            .setShowWhen(false).setContentIntent(library(null)).setAutoCancel(!active && !paused);
+        if(active)b.setProgress(100,Math.max(0,percent),percent<0);
+        if(canPause){
+            if(paused)b.addAction(0,"Riprendi",library("resumeDownload"));
+            else{
+                Intent i=new Intent(this,DownloadService.class).setAction("pause").putExtra("token",token);
+                i.setData(android.net.Uri.parse("kitsustream:pause/"+token));
+                b.addAction(0,"Pausa",PendingIntent.getService(this,0,i,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT));
+            }
+        }
+        if(canCancel)b.addAction(0,"Annulla",library("confirmCancel"));
+        if(Build.VERSION.SDK_INT>=31)b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        return b.build();
+    }
+    private void finish(String message){
+        if(finished)return;
+        finished=true;handler.removeCallbacks(tick);
+        paused="pause".equals(stopping) || message.endsWith("download in pausa");canPause=paused;canCancel=paused;
+        if(!paused)PausedDownload.clear(this);
+        update(paused?message:null);
         stopForeground(STOP_FOREGROUND_REMOVE);
-        notices.notify(NOTICE + 1, notification(message, false, -1));
-        if (onChange != null) android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show();
-        if (BuildConfig.DEBUG) android.util.Log.i("KitsuDownloadTest", message);
+        notices.cancel(NOTICE);
+        notices.notify(paused?NOTICE:NOTICE+1,notice(message,false));
+        if(!paused)token=null;
+        if(cpu!=null && cpu.isHeld())cpu.release();
+        exporter=null;stopSelf();
+    }
+    @Override public void onTimeout(int startId,int type){
+        if(exporter!=null && stopping==null && exporter.canControl() && PausedDownload.save(this,currentJob)){
+            stopping="pause";exporter.interrupt(true);
+        }
         stopSelf();
     }
-
-    @Override public void onTimeout(int startId, int type) {
-        if (exporter != null) exporter.cancel();
-        finish("Download interrotto per il limite di tempo di Android");
-    }
-    @Override public void onDestroy() {
+    @Override public void onDestroy(){
         handler.removeCallbacks(tick);
-        if (!finished && exporter != null) exporter.cancel();
-        finished = true;
-        if (cpu != null && cpu.isHeld()) cpu.release();
-        update(null);
+        if(!finished && exporter!=null && stopping==null)exporter.interrupt(false);
+        if(cpu!=null && cpu.isHeld())cpu.release();
         super.onDestroy();
     }
-    @Override public IBinder onBind(Intent intent) { return null; }
+    @Override public IBinder onBind(Intent intent){return null;}
 }
