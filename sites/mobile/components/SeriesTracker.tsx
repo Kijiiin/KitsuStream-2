@@ -10,6 +10,7 @@ import type { Episode, Season } from "@/lib/tmdb";
 import { CheckIcon } from "./Icons";
 import { formatMoviePosition } from "./MovieProgress";
 import { useUser } from "./UserProvider";
+import { EpisodeDownloadBadge } from "./LocalDownloads";
 import { WatchButton } from "./WatchButton";
 
 interface Ctx {
@@ -212,6 +213,7 @@ export function Episodes({ tvId, initial }: { tvId: number; initial: Season | nu
               <span className="still">{ep.still_path ? <Image src={img(ep.still_path, "w342")!} alt="" fill sizes="120px" /> : `E${ep.episode_number}`}</span>
               <span className="info">
                 <strong style={{ fontSize: 15 }}>{ep.episode_number}. {ep.name}</strong>
+                <EpisodeDownloadBadge season={season} episode={ep.episode_number} />
                 <span className="muted" style={{ fontSize: 13 }}>
                   {[ep.runtime ? `${ep.runtime} min` : "", ep.air_date ? formatDate(ep.air_date) : "Data da annunciare"].filter(Boolean).join(" · ")}
                 </span>

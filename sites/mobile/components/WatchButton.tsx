@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 
 declare global {
   interface Window {
-    kitsuDownload?: (request: { url: string; title: string }) => Promise<void>;
+    kitsuDownload?: (request: { url: string; title: string; kind: "movie" | "tv"; tmdbId: number; season?: number; episode?: number }) => Promise<void>;
   }
 }
 import type { PlaybackTarget } from "@/lib/desktop-progress";
@@ -48,7 +48,8 @@ export function WatchButton(props: Props) {
         const title = props.kind === "tv"
           ? name + " S" + String(props.season).padStart(2, "0") + "E" + String(props.episode).padStart(2, "0")
           : name;
-        await window.kitsuDownload({ url: body.url, title });
+        await window.kitsuDownload({ url: body.url, title, kind: props.kind, tmdbId: props.tmdbId,
+          ...(props.kind === "tv" ? { season: props.season, episode: props.episode } : {}) });
         return;
       }
       if (window.kitsuPlayback) {

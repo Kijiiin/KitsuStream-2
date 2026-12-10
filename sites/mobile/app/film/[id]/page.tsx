@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { TmdbNotice } from "@/components/TmdbNotice";
 import { TmdbRating } from "@/components/TmdbRating";
 import { DetailActions } from "@/components/DetailActions";
+import { MovieDownloadStatus } from "@/components/LocalDownloads";
 import { MovieProgress } from "@/components/MovieProgress";
 import { Backdrop, CastRail, DetailPoster, Providers, SimilarRail } from "@/components/DetailParts";
 import { formatDate, formatRuntime, img, toListItem, yearOf } from "@/lib/format";
@@ -64,6 +65,7 @@ export default async function MoviePage({ params }: Props) {
               )}
               {writers.length > 0 && <span>Sceneggiatura <strong>{writers.map((w) => w.name).join(", ")}</strong></span>}
             </div>
+            <MovieDownloadStatus tmdbId={m.id} title={m.title} />
             <MovieProgress id={m.id} title={m.title} poster={img(m.poster_path, "w185")}>
               <DetailActions item={toListItem(card)} trailerKey={trailer?.key} trailerTitle={`${m.title} · ${trailer?.name ?? "Trailer"}`} />
             </MovieProgress>

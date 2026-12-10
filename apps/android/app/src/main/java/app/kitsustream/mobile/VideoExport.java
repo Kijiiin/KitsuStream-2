@@ -39,6 +39,7 @@ final class VideoExport {
     private boolean finalizing;
     private boolean workerActive;
     private boolean ended;
+    private String downloadKey;
     private Set<String> audioSelection, subtitleSelection;
 
     private static final class Part {
@@ -59,8 +60,9 @@ final class VideoExport {
         if (!dir.mkdir()) throw new IOException();
     }
     static VideoExport start(Context context, String url, String agent, Map<String,String> headers,
-                             String title, Uri destination, ArrayList<String> audio, ArrayList<String> subtitles, java.util.function.Consumer<String> done) throws IOException {
+                             String title, String key, Uri destination, ArrayList<String> audio, ArrayList<String> subtitles, java.util.function.Consumer<String> done) throws IOException {
         VideoExport job = new VideoExport(context,url,agent,headers,title,destination,done);
+        job.downloadKey=key;
         job.audioSelection = new LinkedHashSet<>(audio);
         job.subtitleSelection = new LinkedHashSet<>(subtitles);
         job.work(() -> { job.plan(); job.ui.post(job::next); });
@@ -283,18 +285,20 @@ final class VideoExport {
         for(int i=0;i<parts.size();i++) av(i).delete();
         phase="salvataggio";
         if(cancelled)return;
-        if(destination==null)publish(context,output,title);
+        Uri saved;
+        if(destination==null)saved=publish(context,output,title);
         else if(android.provider.DocumentsContract.isTreeUri(destination) && !android.provider.DocumentsContract.isDocumentUri(context,destination)) {
             Uri parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(destination,
                     android.provider.DocumentsContract.getTreeDocumentId(destination));
             Uri created = android.provider.DocumentsContract.createDocument(context.getContentResolver(), parent,"video/mp4",title+".mp4");
             if(created==null) throw new IOException();
-            try { copy(context,output,created); }
+            try { copy(context,output,created); saved=created; }
             catch(IOException | RuntimeException e) {
                 android.provider.DocumentsContract.deleteDocument(context.getContentResolver(),created);
                 throw e;
             }
-        } else copy(context,output,destination);
+        } else {copy(context,output,destination);saved=destination;}
+        LocalDownloads.record(context,downloadKey,saved);
         ui.post(()->finish(destination==null?"MP4 salvato in Download":"MP4 salvato"));
     }
 
@@ -337,7 +341,7 @@ final class VideoExport {
         } finally { media.release(); }
     }
 
-    private void publish(Context context, File file, String name) throws IOException {
+    private Uri publish(Context context, File file, String name) throws IOException {
         ContentValues meta = new ContentValues();
         meta.put(MediaStore.MediaColumns.DISPLAY_NAME, name + ".mp4");
         meta.put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4");
@@ -350,6 +354,7 @@ final class VideoExport {
             meta.clear();
             meta.put(MediaStore.MediaColumns.IS_PENDING, 0);
             if (context.getContentResolver().update(uri, meta, null, null) != 1) throw new IOException();
+            return uri;
         } catch (IOException | RuntimeException e) {
             context.getContentResolver().delete(uri, null, null);
             throw e;

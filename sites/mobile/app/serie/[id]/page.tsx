@@ -5,6 +5,7 @@ import { TmdbNotice } from "@/components/TmdbNotice";
 import { TmdbRating } from "@/components/TmdbRating";
 import { DetailActions } from "@/components/DetailActions";
 import { Backdrop, CastRail, DetailPoster, Providers, SimilarRail } from "@/components/DetailParts";
+import { SeriesDownloads, SeriesDownloadSummary } from "@/components/LocalDownloads";
 import { Episodes, ProgressBox, SeriesTracker } from "@/components/SeriesTracker";
 import { realSeasons } from "@/lib/episodes";
 import { img, toListItem, yearOf } from "@/lib/format";
@@ -49,6 +50,7 @@ export default async function TvPage({ params }: Props) {
   const years = `${yearOf(t.first_air_date)}${t.status === "Ended" || t.status === "Canceled" ? "" : " –"}`;
 
   return (
+    <SeriesDownloads tmdbId={t.id} title={t.name}>
     <SeriesTracker tvId={t.id} title={t.name} poster={img(t.poster_path, "w185")} seasons={t.seasons} airedUntil={aired}>
       <section className="detail-hero">
         <Backdrop path={t.backdrop_path} />
@@ -74,6 +76,7 @@ export default async function TvPage({ params }: Props) {
               </div>
             )}
             <ProgressBox />
+            <SeriesDownloadSummary />
             <DetailActions item={toListItem(card)} trailerKey={trailer?.key} trailerTitle={`${t.name} · ${trailer?.name ?? "Trailer"}`} />
           </div>
         </div>
@@ -86,5 +89,6 @@ export default async function TvPage({ params }: Props) {
         <SimilarRail title="Serie simili" items={t.similar.results} type="tv" />
       </div>
     </SeriesTracker>
+    </SeriesDownloads>
   );
 }

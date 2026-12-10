@@ -74,12 +74,8 @@ final class DownloadSheet {
         return null;
     }
     void setTree(Uri value){
-        Uri old=tree;
         tree=value;
         host.getSharedPreferences("download-folder",0).edit().putString("tree",value==null?null:value.toString()).apply();
-        if(old!=null && !old.equals(value)) try {
-            host.getContentResolver().releasePersistableUriPermission(old,Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-        } catch(SecurityException ignored){}
         refreshFolder();
     }
     private void refreshFolder(){

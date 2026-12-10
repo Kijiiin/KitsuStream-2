@@ -94,6 +94,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        LocalDownloads.initialize(this);
         pipSupported = getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE);
         getWindow().setBackgroundDrawable(new ColorDrawable(PlayerControls.BACKGROUND));
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
@@ -225,6 +226,16 @@ public final class MainActivity extends Activity {
             homeChannel = reply;
             Object value = null;
             switch (request.getString("method")) {
+                case "downloadStatus":
+                    JSONObject lookup=args.getJSONObject(0);
+                    final long queryId=id;
+                    network.execute(()->{
+                        try {
+                            JSONObject state=LocalDownloads.status(this,lookup);
+                            ui.post(()->sendDownloadResult(reply,queryId,state,null));
+                        } catch(Exception e){ui.post(()->sendDownloadResult(reply,queryId,null,"Impossibile leggere i download."));}
+                    });
+                    return;
                 case "download":
                     prepareDownload(args.getJSONObject(0), reply, id);
                     return;
@@ -334,6 +345,14 @@ public final class MainActivity extends Activity {
     private JavaScriptReplyProxy downloadReply;
     private long downloadId;
     private String downloadTitle;
+    private String downloadKey;
+    private void sendDownloadResult(JavaScriptReplyProxy reply,long id,JSONObject state,String error){
+        try {reply.postMessage(object("id",id,"value",state,"error",error).toString());}
+        catch(RuntimeException ignored){}
+    }
+    private final Runnable downloadChanged=()->{
+        if(DownloadService.status==null) emit("downloads",new JSONObject());
+    };
 
     private void prepareDownload(JSONObject request, JavaScriptReplyProxy reply, long id) throws Exception {
         if (preparing != null || DownloadService.status != null) {
@@ -344,6 +363,7 @@ public final class MainActivity extends Activity {
         if (!https(url)) throw new IllegalArgumentException();
         String title = request.getString("title").replaceAll("[^\\p{L}\\p{N} ._-]", "_").trim();
         downloadTitle = title.isEmpty() ? "KitsuStream" : title.substring(0, Math.min(title.length(), 120));
+        downloadKey=LocalDownloads.key(request);
         downloadReply = reply;
         downloadId = id;
         preparing = new DownloadPreparation(newWebView(), ui, this::readyToDownload, () -> endPreparation("Video non disponibile per il download."));
@@ -397,6 +417,9 @@ public final class MainActivity extends Activity {
     @Override protected void onActivityResult(int code,int result,android.content.Intent data){
         super.onActivityResult(code,result,data);
         if(code==786 && result==RESULT_OK && sheet!=null && data!=null && data.getData()!=null){
+            int flags=data.getFlags() & (android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            try {getContentResolver().takePersistableUriPermission(data.getData(),flags);}
+            catch(SecurityException ignored){}
             startPreparedDownload(data.getData());return;
         }
         if(code!=784 || sheet==null || result!=RESULT_OK || data==null || data.getData()==null)return;
@@ -409,7 +432,7 @@ public final class MainActivity extends Activity {
     }
     private void startPreparedDownload(Uri destination) {
         try {
-            DownloadService.start(this, preparing.playlist, preparing.agent, preparing.headers, downloadTitle, destination,
+            DownloadService.start(this, preparing.playlist, preparing.agent, preparing.headers, downloadTitle, downloadKey, destination,
                     new java.util.ArrayList<>(sheet.selectedAudio),new java.util.ArrayList<>(sheet.selectedSubs));
         } catch (RuntimeException error) {
             endPreparation("Impossibile avviare il download.");
@@ -696,11 +719,14 @@ public final class MainActivity extends Activity {
             save(session);
             session.player.onPause();
         }
+        if(DownloadService.onChange==downloadChanged)DownloadService.onChange=null;
         super.onStop();
     }
 
     @Override protected void onStart() {
         super.onStart();
+        DownloadService.onChange=downloadChanged;
+        downloadChanged.run();
         if (session != null) session.player.onResume();
     }
 

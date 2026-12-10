@@ -32,7 +32,22 @@
     return () => subscribers[key].delete(listener);
   }
 
-  window.kitsuDownload = (request) => send("download", [request]);
+  window.kitsuOffline = {
+    read: (request) => send("downloadStatus", [request]),
+    subscribe: (listener) => subscribe("downloads", listener),
+  };
+  subscribers.downloads = new Set();
+  window.kitsuDownload = (request) => {
+    if (request.kind) return send("download", [request]);
+    // The previous mobile site sent only the URL and suggested filename.
+    const page = location.pathname.match(/^\/(film|serie)\/(\d+)\/?$/);
+    const ep = request.title?.match(/ S(\d+)E(\d+)$/);
+    const identity = page && (page[1] === "film" || ep) ? {
+      kind: page[1] === "film" ? "movie" : "tv", tmdbId: Number(page[2]),
+      ...(page[1] === "serie" && ep ? { season: Number(ep[1]), episode: Number(ep[2]) } : {}),
+    } : {};
+    return send("download", [{ ...request, ...identity }]);
+  };
   window.kitsuPlayback = {
     open: (request) => send("open", [request]),
     read: (owner) => send("read", [owner]),
