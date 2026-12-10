@@ -31,9 +31,11 @@ final class VideoExport {
     private final List<Part> parts = new ArrayList<>();
     private final List<Rendition> captions = new ArrayList<>();
     private final List<File> captionFiles = new ArrayList<>();
-    private Transformer transformer;
+    private final Map<Integer,Transformer> active = new LinkedHashMap<>();
+    private final Set<Integer> completed = new HashSet<>();
+    private int parallelism = 2;
     private volatile boolean cancelled;
-    private int index;
+
     private boolean finalizing;
     private boolean workerActive;
     private boolean ended;
@@ -115,35 +117,80 @@ final class VideoExport {
     private File av(int i) { return new File(dir,"av"+i+".mp4"); }
     int progress() {
         if (finalizing) return 98;
-        if (transformer==null || parts.isEmpty()) return -1;
-        ProgressHolder p=new ProgressHolder();
-        int within=transformer.getProgress(p)==Transformer.PROGRESS_STATE_AVAILABLE ? p.progress : 0;
-        return (int)(95.0*(index+within/100.0)/parts.size());
+        if (active.isEmpty()) return -1;
+        double total = completed.size();
+        ProgressHolder p = new ProgressHolder();
+        for (Transformer task : active.values()) {
+            if (task.getProgress(p) == Transformer.PROGRESS_STATE_AVAILABLE) total += p.progress / 100.0;
+        }
+        return (int)(95 * total / parts.size());
     }
+
     private void next() {
-        if(cancelled)return;
-        if(index==parts.size()) {
-            transformer=null; finalizing=true;
+        if (cancelled || ended || finalizing) return;
+        if (completed.size() == parts.size()) {
+            finalizing = true;
             work(this::assemble);
             return;
         }
-        try {
-            Part part=parts.get(index);
-            phase=part.audio==null ? "video" : "audio " + part.audio.name;
-            DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent(agent).setDefaultRequestProperties(headers);
-            DefaultAssetLoaderFactory loader=new DefaultAssetLoaderFactory(context,
-                new DefaultDecoderFactory.Builder(context).build(),Clock.DEFAULT,new DefaultMediaSourceFactory(http),new DataSourceBitmapLoader(context));
-            transformer=new Transformer.Builder(context).setAssetLoaderFactory(loader)
-                .setMuxerFactory(new InAppMuxer.Factory.Builder().build()).setMaxDelayBetweenMuxerSamplesMs(120000)
-                .addListener(new Transformer.Listener(){
-                    public void onError(Composition c,ExportResult r,ExportException e){finish("Download interrotto: "+phase+" ("+e.getErrorCodeName()+")");}
-                    public void onCompleted(Composition c,ExportResult r){index++;ui.post(VideoExport.this::next);}
-                }).build();
-            MediaItem item=new MediaItem.Builder().setUri(part.url).setMimeType(MimeTypes.APPLICATION_M3U8).build();
-            transformer.start(new EditedMediaItem.Builder(item).setRemoveVideo(part.audio!=null).setRemoveAudio(!part.keepAudio).build(),av(index).getPath());
-        } catch(RuntimeException e){finish("Download interrotto: "+phase);}
+        for (int i = 0; i < parts.size() && active.size() < parallelism; i++) {
+            if (completed.contains(i) || active.containsKey(i)) continue;
+            try { startPart(i); }
+            catch (RuntimeException e) { failedPart(i, "avvio"); return; }
+        }
     }
 
+    private void startPart(int slot) {
+        Part part = parts.get(slot);
+        DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
+                .setUserAgent(agent).setDefaultRequestProperties(headers);
+        DefaultAssetLoaderFactory loader = new DefaultAssetLoaderFactory(context,
+                new DefaultDecoderFactory.Builder(context).build(), Clock.DEFAULT,
+                new DefaultMediaSourceFactory(http), new DataSourceBitmapLoader(context));
+        PartListener listener = new PartListener(slot);
+        listener.task = new Transformer.Builder(context).setAssetLoaderFactory(loader)
+                .setMuxerFactory(new InAppMuxer.Factory.Builder().build())
+                .setMaxDelayBetweenMuxerSamplesMs(120000).addListener(listener).build();
+        active.put(slot, listener.task);
+        MediaItem media = new MediaItem.Builder().setUri(part.url)
+                .setMimeType(MimeTypes.APPLICATION_M3U8).build();
+        listener.task.start(new EditedMediaItem.Builder(media).setRemoveVideo(part.audio != null)
+                .setRemoveAudio(!part.keepAudio).build(), av(slot).getPath());
+    }
+
+    private final class PartListener implements Transformer.Listener {
+        final int slot;
+        Transformer task;
+        PartListener(int slot) { this.slot = slot; }
+
+        @Override public void onError(Composition c, ExportResult result, ExportException e) {
+            if (active.get(slot) == task) failedPart(slot, e.getErrorCodeName());
+        }
+        @Override public void onCompleted(Composition c, ExportResult result) {
+            if (active.get(slot) != task) return;
+            active.remove(slot);
+            completed.add(slot);
+            ui.post(VideoExport.this::next);
+        }
+    }
+    private void stopParts() {
+        List<Transformer> tasks = new ArrayList<>(active.values());
+        active.clear();
+        for (Transformer task : tasks) task.cancel();
+    }
+
+    private void failedPart(int slot, String reason) {
+        boolean retrySerially = parallelism > 1 && parts.size() > 1;
+        stopParts();
+        if (retrySerially) {
+            parallelism = 1;
+            for (int i = 0; i < parts.size(); i++) if (!completed.contains(i)) av(i).delete();
+            ui.post(this::next);
+        } else {
+            Part part = parts.get(slot);
+            finish("Download interrotto: " + (part.audio == null ? "video" : part.audio.name) + " (" + reason + ")");
+        }
+    }
     private File subtitles(Rendition r,int id) throws Exception {
         byte[] raw=read(r.url);
         String data=new String(raw,StandardCharsets.UTF_8);
@@ -253,7 +300,7 @@ final class VideoExport {
 
     void cancel(){
         cancelled=true;
-        if(transformer!=null)transformer.cancel();
+        stopParts();
         if(!workerActive)finish("Download annullato");
     }
     private void finish(String message){
