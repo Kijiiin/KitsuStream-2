@@ -65,7 +65,7 @@ final class EpisodeService {
         }
     }
 
-    private static JSONObject fetch(String address) throws Exception {
+    static JSONObject fetch(String address) throws Exception {
         HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
         connection.setConnectTimeout(5000);
         connection.setReadTimeout(5000);

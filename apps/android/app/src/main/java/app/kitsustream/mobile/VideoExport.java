@@ -63,6 +63,13 @@ final class VideoExport {
                              String title, String key, Uri destination, ArrayList<String> audio, ArrayList<String> subtitles, java.util.function.Consumer<String> done) throws IOException {
         VideoExport job = new VideoExport(context,url,agent,headers,title,destination,done);
         job.downloadKey=key;
+        if(key!=null){
+            String[] parts=key.split("/");
+            if(parts.length==2 || parts.length==4)new Thread(()->{
+                try{new OfflineCatalog(context).prepare(parts[0]+"/"+parts[1],parts.length==4?Integer.parseInt(parts[2]):-1);}
+                catch(NumberFormatException ignored){}
+            },"KitsuDownloadMetadata").start();
+        }
         job.audioSelection = new LinkedHashSet<>(audio);
         job.subtitleSelection = new LinkedHashSet<>(subtitles);
         job.work(() -> { job.plan(); job.ui.post(job::next); });
