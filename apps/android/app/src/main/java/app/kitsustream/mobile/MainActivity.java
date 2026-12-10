@@ -167,7 +167,44 @@ public final class MainActivity extends Activity {
                     + "<body style='background:#14111d;color:#fbf5ff;font:16px sans-serif;padding:24px'>"
                     + "<h1>KitsuStream Mobile</h1><p>Imposta l’indirizzo Vercel del progetto mobile prima di compilare l’app.</p></body>",
                     "text/html", "UTF-8", null);
-        } else if (state == null || home.restoreState(state) == null) home.loadUrl(HOME);
+        } else if (state == null || home.restoreState(state) == null) {
+            android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
+            if (cm != null && cm.getActiveNetwork() == null) {
+                showOfflineHome();
+                if (state == null) openDownloads();
+            } else home.loadUrl(HOME);
+        }
+    }
+
+    private LinearLayout offlineHome;
+
+    private void openDownloads() {
+        startActivity(new android.content.Intent(this, DownloadsActivity.class));
+    }
+
+    private void showOfflineHome() {
+        if (offlineHome != null || isFinishing()) return;
+        offlineHome = new LinearLayout(this);
+        offlineHome.setOrientation(LinearLayout.VERTICAL);
+        offlineHome.setGravity(android.view.Gravity.CENTER);
+        offlineHome.setBackgroundColor(PlayerControls.BACKGROUND);
+        android.widget.TextView message = new android.widget.TextView(this);
+        message.setText("Il catalogo non è raggiungibile");
+        message.setTextSize(20);
+        offlineHome.addView(message);
+        android.widget.Button library = new android.widget.Button(this);
+        library.setText("Scaricati");
+        library.setOnClickListener(v -> openDownloads());
+        offlineHome.addView(library);
+        android.widget.Button retry = new android.widget.Button(this);
+        retry.setText("Riprova online");
+        retry.setOnClickListener(v -> {
+            root.removeView(offlineHome);
+            offlineHome = null;
+            home.loadUrl(HOME);
+        });
+        offlineHome.addView(retry);
+        root.addView(offlineHome, fill());
     }
 
     private WebView newWebView() {
@@ -210,6 +247,10 @@ public final class MainActivity extends Activity {
                 }
             }
 
+            @Override public void onReceivedError(WebView active, WebResourceRequest request, android.webkit.WebResourceError error) {
+                if (active == home && request.isForMainFrame() && isHome(request.getUrl())) showOfflineHome();
+            }
+
             @Override public void onPageCommitVisible(WebView active, String url) {
                 if (playerNavigation != null) playerNavigation.commit(url);
             }
@@ -226,6 +267,9 @@ public final class MainActivity extends Activity {
             homeChannel = reply;
             Object value = null;
             switch (request.getString("method")) {
+                case "openDownloads":
+                    openDownloads();
+                    break;
                 case "offlinePlay":
                     launchOffline(args.getJSONObject(0),reply,id);
                     return;

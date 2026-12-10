@@ -38,7 +38,7 @@ final class LocalDownloads {
         prefs(c).edit().putString("uri:"+uri,key).commit();
     }
 
-    private static boolean available(ContentResolver cr, Uri uri) {
+    static boolean available(ContentResolver cr, Uri uri) {
         try(ParcelFileDescriptor file=cr.openFileDescriptor(uri,"r")){
             return file!=null && file.getStatSize()!=0;
         }catch(Exception unavailable){return false;}
@@ -91,6 +91,11 @@ final class LocalDownloads {
                 }catch(RuntimeException ignored){}
             }
         }
+        SharedPreferences.Editor discovered = prefs(c).edit();
+        found.forEach((uri, identity) -> {
+            if (!stored.containsKey("uri:" + uri)) discovered.putString("uri:" + uri, identity);
+        });
+        discovered.apply();
         return found;
     }
 

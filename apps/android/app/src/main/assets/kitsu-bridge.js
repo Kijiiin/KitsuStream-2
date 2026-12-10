@@ -32,6 +32,7 @@
     return () => subscribers[key].delete(listener);
   }
 
+  window.kitsuDownloadsLibrary = () => send("openDownloads", []);
   window.kitsuOffline = {
     play: (request) => send("offlinePlay", [request]),
     read: (request) => send("downloadStatus", [request]),

@@ -42,6 +42,14 @@ export default function ListaPage() {
   const u = useUser();
   const { ready, user, items, data } = u;
   const [view, setView] = useState<ListView | null>(null);
+  const [library, setLibrary] = useState<(() => Promise<unknown>) | null>(null);
+  useEffect(() => {
+    const open = (window as Window & { kitsuDownloadsLibrary?: () => Promise<unknown> }).kitsuDownloadsLibrary;
+    if (open) setLibrary(() => open);
+  }, []);
+  const downloadsButton = library && (
+    <button className="btn btn-outline btn-sm" onClick={() => library().catch(() => alert("Impossibile aprire Scaricati."))}>Scaricati</button>
+  );
   const folder = view?.folder;
   const tab = view?.tab ?? "todo";
   const [kind, setKind] = useState<"all" | MediaType>("all");
@@ -97,11 +105,12 @@ export default function ListaPage() {
     }
   };
 
-  if (!ready || !view) return <div className="container page"><p className="muted">Caricamento…</p></div>;
+  if (!ready || !view) return <div className="container page"><p className="muted">Caricamento…</p>{downloadsButton}</div>;
   if (!user)
     return (
       <div className="container page">
         <div className="empty">
+          {downloadsButton}
           <strong>Accedi per vedere la tua lista</strong>
           <span className="muted">La lista è salvata nel tuo account e la ritrovi su ogni dispositivo.</span>
           <Link href="/accedi" className="btn btn-primary btn-sm">Accedi</Link>
@@ -120,6 +129,7 @@ export default function ListaPage() {
           <span className="muted" style={{ fontSize: 14 }}>{todoN} da guardare · {doneN} completati · {folderNames.length} cartelle</span>
         </div>
         <div className="row">
+          {downloadsButton}
           <button type="button" className="btn btn-primary btn-sm" onClick={() => setModal("random")}>Scegli un film per me</button>
           <button className="btn btn-outline btn-sm" onClick={() => setModal("import")}>Importa da TV Time</button>
           <button className="btn btn-sm" onClick={() => setModal("backup")}>Storico backup</button>
