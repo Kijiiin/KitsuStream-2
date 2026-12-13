@@ -5,7 +5,9 @@ import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
+import android.view.GestureDetector;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.*;
 import java.util.Locale;
@@ -32,7 +34,7 @@ final class CinemaControls extends FrameLayout {
     CinemaControls(Activity activity,String title,String episode,Actions actions,Runnable back,Runnable fullscreen){
         super(activity);
         this.actions=actions;
-        setOnClickListener(v->showControls(chromeVisible()==false));
+        setOnClickListener(v -> showControls(!chromeVisible()));
         setContentDescription("Mostra o nascondi i comandi Cinema");
         chrome=new FrameLayout(activity);
         addView(chrome,new LayoutParams(-1,-1));
@@ -76,8 +78,33 @@ final class CinemaControls extends FrameLayout {
         if(fullscreen!=null){
             fullscreenButton=button("⛶","Schermo intero",fullscreen,false);
             buttons.addView(fullscreenButton,dp(48),dp(44));
+            enableVideoTaps(fullscreen);
         }
     }
+
+    private void enableVideoTaps(Runnable fullscreen) {
+        GestureDetector taps = new GestureDetector(getContext(), new GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onDown(MotionEvent event) {
+                schedule();
+                return true;
+            }
+
+            @Override public boolean onSingleTapConfirmed(MotionEvent event) {
+                return isShown() && performClick();
+            }
+
+            @Override public boolean onDoubleTap(MotionEvent event) {
+                fullscreen.run();
+                return true;
+            }
+        });
+        // Child buttons and the seek bar handle their own touches before the video background.
+        setOnTouchListener((view, event) -> {
+            taps.onTouchEvent(event);
+            return true;
+        });
+    }
+
     void fullscreenLabel(boolean expanded){fullscreenButton.setContentDescription(expanded?"Esci da schermo intero":"Schermo intero");}
     LinearLayout offlineActions(Runnable mark,Runnable advance){
         LinearLayout row=row();row.setBackgroundColor(PlayerControls.BACKGROUND);
