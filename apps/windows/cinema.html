@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Cinema</title>
+  <link rel="stylesheet" href="cinema.css">
+</head>
+<body>
+  <button id="restore" hidden>Torna a Cinema</button>
+  <main id="stage">
+    <div id="surface"></div>
+    <div id="controls">
+      <header>
+        <div class="brand">Kitsu<span>Stream</span></div>
+        <div id="episode"></div>
+        <h1 id="title"></h1>
+      </header>
+      <div class="transport">
+        <button id="backward" aria-label="Indietro di 10 secondi" title="Indietro di 10 secondi (←)">
+          <svg viewBox="0 0 24 24"><path d="M4 10a8.5 8.5 0 1 1 1.5 7M4 4v6h6"/></svg>
+          <span>10 s</span>
+        </button>
+        <button id="play" aria-label="Riproduci">
+          <svg viewBox="0 0 24 24" class="solid"><path id="playIcon" d="M6 4Q6 2 8 3L21 11Q23 12 21 13L8 21Q6 22 6 20Z"/><path id="pauseIcon" d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg>
+        </button>
+        <button id="forward" aria-label="Avanti di 10 secondi" title="Avanti di 10 secondi (→)">
+          <svg viewBox="0 0 24 24"><path d="M20 10a8.5 8.5 0 1 0-1.5 7M20 4v6h-6"/></svg>
+          <span>10 s</span>
+        </button>
+      </div>
+      <footer>
+        <div class="timeline">
+          <output id="elapsed" aria-live="off">0:00</output>
+          <input id="position" type="range" min="0" max="1" step="0.1" value="0" aria-label="Posizione nel video">
+          <span id="duration">0:00</span>
+        </div>
+        <div class="bottom">
+          <button id="mute" aria-label="Disattiva audio">
+            <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path id="waves" d="M16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14"/><path id="silent" d="m16 10 5 5m0-5-5 5"/></svg>
+          </button>
+          <input type="range" id="volume" min="0" max="1" step="0.01" value="1" aria-label="Volume">
+          <button id="languages" aria-expanded="false" aria-controls="sheet" aria-label="Audio e sottotitoli" title="Audio e sottotitoli">
+            <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M6 12h2m4 0h6M6 16h6m4 0h2"/></svg>
+            <span>Audio e sottotitoli</span>
+          </button>
+          <button id="fullscreen" aria-label="Schermo intero">
+            <svg viewBox="0 0 24 24"><path id="expand" d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/><path id="shrink" d="M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5"/></svg>
+          </button>
+        </div>
+      </footer>
+      <section id="sheet" aria-label="Audio e sottotitoli" hidden>
+        <div class="sheet-head"><strong>Audio e sottotitoli</strong><button id="close" aria-label="Chiudi">×</button></div>
+        <p id="status" role="status"></p>
+        <label hidden>Audio<select id="audio"></select></label>
+        <label hidden>Sottotitoli<select id="subtitles"></select></label>
+        <button id="original">Comandi del player originale</button>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

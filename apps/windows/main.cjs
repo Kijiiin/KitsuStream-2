@@ -127,6 +127,7 @@ function openHome() {
   });
   const home = window.webContents;
   let player = null;
+  let cinema = null;
   let backButton = null;
   let playback = null;
   let closingPlayer = null;
@@ -302,8 +303,78 @@ function openHome() {
   }
 
   function syncActionVisibility() {
+    const fullscreen = isVideoFullscreen || window.isFullScreen();
+    backButton?.setVisible(!fullscreen);
+    if (cinema) syncCinema();
     if (!actions || !completion) return;
-    actions.setVisible(!isVideoFullscreen && !window.isFullScreen() && completion.tracking.owner === completionOwner);
+    actions.setVisible(!fullscreen && completion.tracking.owner === completionOwner);
+  }
+
+  function syncCinema() {
+    if (!cinema?.ready || closingPlayer) return;
+    const { view, state, original } = cinema;
+    const visible = Boolean(state) && !isVideoFullscreen;
+    playback.setCinema(visible && !original);
+    const changed = view.getVisible() !== visible;
+    if (changed) view.setVisible(visible);
+    if (!visible) return;
+    view.webContents.send("cinema:state", {
+      ...state, fullscreen: window.isFullScreen(), original,
+    });
+    if (changed && !original && !prompt?.getVisible()) view.webContents.focus();
+  }
+
+  function useOriginalControls(original) {
+    cinema.original = original;
+    if (original && window.isFullScreen()) window.setFullScreen(false);
+    layoutPlayer();
+    syncCinema();
+    (original ? player : cinema.view).webContents.focus();
+  }
+
+  function createCinema(target) {
+    const view = new WebContentsView({
+      webPreferences: { ...webPreferences, preload: path.join(__dirname, "cinema-preload.cjs") },
+    });
+    const contents = view.webContents;
+    view.setBackgroundColor("#00000000");
+    view.setVisible(false);
+    configureContents(contents);
+    contents.on("will-navigate", event => event.preventDefault());
+    contents.on("before-input-event", handleKeys);
+    contents.ipc.on("cinema:command", async (event, command, value) => {
+      if (cinema?.view !== view || closingPlayer || event.senderFrame !== contents.mainFrame) return;
+      if (command === "original") return useOriginalControls(value === true);
+      if (command === "fullscreen") {
+        window.setFullScreen(!window.isFullScreen());
+        return;
+      }
+      if (!["toggle", "skip", "seek", "mute", "volume", "tracks", "audio", "subtitles"].includes(command)) return;
+      if (["skip", "seek", "volume"].includes(command) && !Number.isFinite(value)) return;
+      if (["audio", "subtitles"].includes(command) && !Number.isInteger(value)) return;
+      const result = await playback.command(command, value);
+      if (cinema?.view !== view || closingPlayer || contents.isDestroyed()) return;
+      if (command === "tracks") contents.send("cinema:tracks", result);
+      else if (!result) useOriginalControls(true);
+    });
+    contents.once("render-process-gone", () => {
+      if (cinema?.view === view && !closingPlayer) {
+        view.setVisible(false);
+        cinema.ready = false;
+        playback.setCinema(false);
+      }
+    });
+    void contents.loadFile(path.join(__dirname, "cinema.html"), {
+      query: {
+        title: target?.title || "",
+        episode: target?.kind === "tv" ? nextEpisodeLabel(target) : "",
+      },
+    }).then(() => {
+      if (cinema?.view !== view || closingPlayer) return;
+      cinema.ready = true;
+      syncCinema();
+    }).catch(() => { /* Keep the original player usable if the controls cannot load. */ });
+    return { view, ready: false, state: null, original: false, startedFullscreen: window.isFullScreen() };
   }
 
   function createActionView() {
@@ -364,7 +435,7 @@ function openHome() {
       completion.dismissed = true;
       completion.manual = false;
       prompt.setVisible(false);
-      player.webContents.focus();
+      (cinema?.view.getVisible() && !cinema.original ? cinema.view : player).webContents.focus();
     }
     if (action === "/confirm" && ["offer", "retry"].includes(completion.mode) &&
         completion.tracking.owner === completionOwner) {
@@ -397,10 +468,15 @@ function openHome() {
     const toolbarWidth = Math.min(completion?.next ? 310 : 165, width - 24);
     const toolbarTop = width >= toolbarWidth + 205 ? 12 : 60;
     actions?.setBounds({ x: width - toolbarWidth - 12, y: toolbarTop, width: toolbarWidth, height: 54 });
+    if (cinema) {
+      cinema.view.setBounds(cinema.original
+        ? { x: 12, y: toolbarTop === 60 && actions ? 118 : 58, width: 170, height: 42 }
+        : { x: 0, y: 0, width, height });
+    }
     const promptWidth = Math.min(330, width - 24);
     prompt?.setBounds({
       x: width - promptWidth - 12,
-      y: Math.max(toolbarTop + 58, height - 216),
+      y: Math.min(height - 152, Math.max(toolbarTop + 58, height - 286)),
       width: promptWidth,
       height: 152,
     });
@@ -413,11 +489,13 @@ function openHome() {
         clearTimeout(completion?.timeout);
         completion = null;
         isVideoFullscreen = false;
-        for (const view of [prompt, actions, backButton, player].filter(Boolean)) {
+        if (cinema && !cinema.startedFullscreen && window.isFullScreen() && !closingWindow) window.setFullScreen(false);
+        for (const view of [prompt, actions, backButton, cinema?.view, player].filter(Boolean)) {
           window.contentView.removeChildView(view);
           if (!view.webContents.isDestroyed()) view.webContents.close();
         }
         player = null;
+        cinema = null;
         prompt = null;
         actions = null;
         backButton = null;
@@ -440,6 +518,11 @@ function openHome() {
       event.preventDefault();
       if (!input.isAutoRepeat) window.setFullScreen(!window.isFullScreen());
     }
+    if (input.key === "Escape" && player && !isVideoFullscreen && window.isFullScreen() &&
+        !cinema?.view.webContents.isFocused()) {
+      event.preventDefault();
+      window.setFullScreen(false);
+    }
   }
 
   function showPlayer(url, startAt, tracking) {
@@ -447,12 +530,18 @@ function openHome() {
     const controlView = new WebContentsView({ webPreferences });
     player = videoView;
     backButton = controlView;
+    cinema = createCinema(tracking?.target);
     completion = tracking ? {
       tracking, mode: null, requestId: null, dismissed: false, manual: false, saved: false, next: null,
     } : null;
     playback = trackPlayback(player.webContents, {
       startAt,
       tracking,
+      onVideo: (state) => {
+        if (player !== videoView || closingPlayer) return;
+        cinema.state = state;
+        syncCinema();
+      },
       save: (identity, seconds) => {
         outbox.add(identity, seconds);
         if (!home.isDestroyed()) home.send("playback:changed");
@@ -478,21 +567,20 @@ function openHome() {
       });
     });
     player.webContents.on("enter-html-full-screen", () => {
-      controlView.setVisible(false);
       if (player !== videoView) return;
       isVideoFullscreen = true;
       syncActionVisibility();
     });
     player.webContents.on("leave-html-full-screen", () => {
-      controlView.setVisible(true);
       if (player !== videoView) return;
       isVideoFullscreen = false;
       syncActionVisibility();
     });
-    for (const view of [player, backButton]) {
-      view.webContents.on("before-input-event", handleKeys);
+    for (const view of [player, cinema.view, backButton]) {
+      if (view !== cinema.view) view.webContents.on("before-input-event", handleKeys);
       window.contentView.addChildView(view);
     }
+    syncActionVisibility();
 
     if (completion) {
       const current = completion;

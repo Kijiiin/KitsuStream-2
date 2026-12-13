@@ -63,8 +63,96 @@ function probeVideos() {
     return {
       index, duration: video.duration, seconds: video.currentTime,
       started: video.played.length > 0, paused: video.paused, area: rect.width * rect.height,
+      volume: video.volume, muted: video.muted, cinema: video.hasAttribute("data-kitsu-cinema"),
     };
   }).filter(Boolean);
+}
+
+// Runs in the selected video frame, which can be a cross-origin embed.
+async function controlVideo({ index, duration, command, value }) {
+  const video = document.querySelectorAll("video")[index];
+  if (!video || !Number.isFinite(video.duration) || Math.abs(video.duration - duration) > 0.25) return null;
+  if (command === "cinema") {
+    if (value && !document.getElementById("kitsu-video-style")) {
+      const style = document.createElement("style");
+      style.id = "kitsu-video-style";
+      // Hide transport controls only. Captions and buffering indicators stay in the video frame.
+      style.textContent = [
+        "video[data-kitsu-cinema]::-webkit-media-controls",
+        ".jwplayer:has(video[data-kitsu-cinema]) :is(.jw-controlbar,.jw-display,.jw-settings-menu,.jw-title,.jw-logo)",
+        ".video-js:has(video[data-kitsu-cinema]) :is(.vjs-control-bar,.vjs-big-play-button)",
+        ".plyr:has(video[data-kitsu-cinema]) :is(.plyr__controls,.plyr__control--overlaid)",
+      ].join(",") + "{display:none!important}";
+      document.head.append(style);
+    }
+    video.toggleAttribute("data-kitsu-cinema", value);
+    return true;
+  }
+
+  const root = video.closest(".jwplayer");
+  const jw = root && typeof window.jwplayer === "function" && window.jwplayer(root.id);
+  if (command === "toggle") {
+    if (video.paused) {
+      if (jw?.play) jw.play(true);
+      else await video.play();
+    } else if (jw?.pause) jw.pause(true);
+    else video.pause();
+  } else if (command === "seek" || command === "skip") {
+    const time = Math.max(0, Math.min(duration, command === "skip" ? video.currentTime + value : value));
+    if (jw?.seek) jw.seek(time);
+    else video.currentTime = time;
+  } else if (command === "mute") {
+    if (jw?.setMute) jw.setMute(!video.muted);
+    else video.muted = !video.muted;
+  } else if (command === "volume") {
+    const level = Math.min(1, Math.max(0, value));
+    if (jw?.setVolume && jw?.setMute) {
+      jw.setVolume(Math.round(level * 100));
+      jw.setMute(level === 0);
+    } else {
+      video.volume = level;
+      video.muted = level === 0;
+    }
+  } else {
+    const vjs = video.closest(".video-js");
+    const player = vjs && window.videojs?.getPlayer?.(vjs.id);
+    const jwAudio = jw?.getAudioTracks && jw?.setCurrentAudioTrack;
+    const jwSubs = jw?.getCaptionsList && jw?.setCurrentCaptions;
+    const audio = Array.from(jwAudio ? jw.getAudioTracks() || [] : player?.audioTracks?.() || video.audioTracks || []);
+    const subs = jwSubs ? Array.from(jw.getCaptionsList() || []) :
+      Array.from(player?.textTracks?.() || video.textTracks || []).filter(t => ["subtitles", "captions"].includes(t.kind));
+    if (command === "tracks") {
+      const names = tracks => tracks.slice(0, 80).map((track, i) =>
+        String(track.label || track.name || track.language || "Traccia " + (i + 1)).slice(0, 100));
+      const subtitles = names(subs);
+      if (!jwSubs && subtitles.length) subtitles.unshift("Disattivati");
+      return {
+        audio: names(audio), subtitles,
+        audioIndex: jwAudio ? jw.getCurrentAudioTrack() : audio.findIndex(t => t.enabled),
+        subtitleIndex: jwSubs ? jw.getCurrentCaptions() : subs.findIndex(t => t.mode === "showing") + 1,
+      };
+    }
+    if (command === "audio" && audio[value]) {
+      if (jwAudio) jw.setCurrentAudioTrack(value);
+      else audio.forEach((track, i) => { track.enabled = i === value; });
+    } else if (command === "subtitles" && jwSubs && subs[value]) {
+      jw.setCurrentCaptions(value);
+    } else if (command === "subtitles" && !jwSubs && value >= 0 && value <= subs.length) {
+      subs.forEach((track, i) => { track.mode = i + 1 === value ? "showing" : "disabled"; });
+    } else return null;
+  }
+  return true;
+}
+
+async function sendVideoCommand(target, command, value) {
+  if (!target) return null;
+  const { frame, index, duration } = target;
+  const args = JSON.stringify({ index, duration, command, value });
+  try {
+    return await withTimeout(frame.executeJavaScript("(" + controlVideo + ")(" + args + ")", true), 2);
+  } catch {
+    return null;
+  }
 }
 
 function seekVideo({ index, duration, startAt }) {
@@ -89,7 +177,7 @@ function withTimeout(promise, seconds = 0.5) {
   });
 }
 
-function trackPlayback(contents, { startAt, tracking, save, onNearEnd }) {
+function trackPlayback(contents, { startAt, tracking, save, onNearEnd, onVideo }) {
   let latest = 0;
   let savingSuspended = false;
   let saved = 0;
@@ -99,6 +187,8 @@ function trackPlayback(contents, { startAt, tracking, save, onNearEnd }) {
   let resumeReady = !positive(startAt);
   let sampleInFlight = null;
   let timer;
+  let cinemaEnabled = false;
+  let missing = 0;
 
   function record() {
     if (!savingSuspended && tracking && latest > 0 && latest !== saved) {
@@ -130,8 +220,24 @@ function trackPlayback(contents, { startAt, tracking, save, onNearEnd }) {
     const current = candidates.find((video) => selected && video.frame === selected.frame &&
       video.index === selected.index && Math.abs(video.duration - selected.duration) < 0.25)
       ?? candidates.sort((a, b) => Number(b.started) - Number(a.started) || b.duration - a.duration || b.area - a.area)[0];
-    if (!current) return;
+    if (!current) {
+      if (selected && ++missing >= 2) {
+        if (cinemaEnabled) void sendVideoCommand(selected, "cinema", false);
+        selected = null;
+        onVideo?.(null);
+      }
+      return;
+    }
+    missing = 0;
+    if (cinemaEnabled && selected && (selected.frame !== current.frame || selected.index !== current.index)) {
+      void sendVideoCommand(selected, "cinema", false);
+    }
     selected = current;
+    if (onVideo) {
+      if (current.cinema !== cinemaEnabled) void sendVideoCommand(current, "cinema", cinemaEnabled);
+      const { duration, seconds, paused, volume, muted } = current;
+      onVideo({ duration, seconds, paused, volume, muted });
+    }
 
     if (!resumeReady) {
       if (current.seconds >= startAt - 2 && current.duration > startAt) {
@@ -160,8 +266,20 @@ function trackPlayback(contents, { startAt, tracking, save, onNearEnd }) {
     return sampleInFlight;
   }
 
-  if (tracking || positive(startAt)) timer = setInterval(tick, 1000);
+  if (tracking || positive(startAt) || onVideo) timer = setInterval(tick, 1000);
   return {
+    setCinema(enabled) {
+      if (cinemaEnabled === enabled) return;
+      cinemaEnabled = enabled;
+      if (selected) void sendVideoCommand(selected, "cinema", enabled);
+    },
+    async command(command, value) {
+      const target = selected;
+      const result = await sendVideoCommand(target, command, value);
+      if (target !== selected && target?.frame !== selected?.frame) return null;
+      if (command !== "tracks" && timer) void tick();
+      return result;
+    },
     suspendSaving(suspended) { savingSuspended = suspended; },
     async finish() {
       clearInterval(timer);
