@@ -303,11 +303,22 @@ function openHome() {
   }
 
   function syncActionVisibility() {
-    const fullscreen = isVideoFullscreen || window.isFullScreen();
-    backButton?.setVisible(!fullscreen);
-    if (cinema) syncCinema();
-    if (!actions || !completion) return;
-    actions.setVisible(!fullscreen && completion.tracking.owner === completionOwner);
+    const active = cinema?.ready && cinema.state && !cinema.original;
+    const show = !isVideoFullscreen && !window.isFullScreen() && (!active || cinema.controlsVisible);
+    backButton?.setVisible(show);
+    if (actions && completion) actions.setVisible(show && completion.tracking.owner === completionOwner);
+  }
+
+  // The upper actions live in separate views. Allow the pointer to move onto them.
+  function watchToolbar(view) {
+    let hovering = false;
+    view.webContents.on("before-mouse-event", (_event, mouse) => {
+      if (!cinema?.ready || closingPlayer || !cinema.controlsVisible) return;
+      const inside = mouse.type !== "mouseLeave";
+      if (hovering === inside) return;
+      hovering = inside;
+      cinema.view.webContents.send("cinema:toolbar", inside);
+    });
   }
 
   function syncCinema() {
@@ -316,7 +327,10 @@ function openHome() {
     const visible = Boolean(state) && !isVideoFullscreen;
     playback.setCinema(visible && !original);
     const changed = view.getVisible() !== visible;
-    if (changed) view.setVisible(visible);
+    if (changed) {
+      view.setVisible(visible);
+      syncActionVisibility();
+    }
     if (!visible) return;
     view.webContents.send("cinema:state", {
       ...state, fullscreen: window.isFullScreen(), original,
@@ -326,9 +340,11 @@ function openHome() {
 
   function useOriginalControls(original) {
     cinema.original = original;
+    cinema.controlsVisible = false;
     if (original && window.isFullScreen()) window.setFullScreen(false);
     layoutPlayer();
     syncCinema();
+    syncActionVisibility();
     (original ? player : cinema.view).webContents.focus();
   }
 
@@ -344,6 +360,12 @@ function openHome() {
     contents.on("before-input-event", handleKeys);
     contents.ipc.on("cinema:command", async (event, command, value) => {
       if (cinema?.view !== view || closingPlayer || event.senderFrame !== contents.mainFrame) return;
+      if (command === "back") return void closePlayer();
+      if (command === "controls") {
+        cinema.controlsVisible = value === true;
+        syncActionVisibility();
+        return;
+      }
       if (command === "original") return useOriginalControls(value === true);
       if (command === "fullscreen") {
         window.setFullScreen(!window.isFullScreen());
@@ -362,6 +384,7 @@ function openHome() {
         view.setVisible(false);
         cinema.ready = false;
         playback.setCinema(false);
+        syncActionVisibility();
       }
     });
     void contents.loadFile(path.join(__dirname, "cinema.html"), {
@@ -374,11 +397,12 @@ function openHome() {
       cinema.ready = true;
       syncCinema();
     }).catch(() => { /* Keep the original player usable if the controls cannot load. */ });
-    return { view, ready: false, state: null, original: false, startedFullscreen: window.isFullScreen() };
+    return { view, ready: false, state: null, controlsVisible: false, original: false, startedFullscreen: window.isFullScreen() };
   }
 
   function createActionView() {
     const view = new WebContentsView({ webPreferences });
+    watchToolbar(view);
     view.setBackgroundColor("#00000000");
     configureContents(view.webContents);
     view.webContents.on("before-input-event", handleKeys);
@@ -509,6 +533,11 @@ function openHome() {
 
   function handleKeys(event, input) {
     if (input.type !== "keyDown") return;
+    if (player && (input.key === "BrowserBack" || input.code === "BrowserBack")) {
+      event.preventDefault();
+      if (!input.isAutoRepeat) void closePlayer();
+      return;
+    }
     if (input.alt && input.key === "ArrowLeft") {
       event.preventDefault();
       if (player) closePlayer();
@@ -530,6 +559,7 @@ function openHome() {
     const controlView = new WebContentsView({ webPreferences });
     player = videoView;
     backButton = controlView;
+    watchToolbar(backButton);
     cinema = createCinema(tracking?.target);
     completion = tracking ? {
       tracking, mode: null, requestId: null, dismissed: false, manual: false, saved: false, next: null,
@@ -569,11 +599,13 @@ function openHome() {
     player.webContents.on("enter-html-full-screen", () => {
       if (player !== videoView) return;
       isVideoFullscreen = true;
+      syncCinema();
       syncActionVisibility();
     });
     player.webContents.on("leave-html-full-screen", () => {
       if (player !== videoView) return;
       isVideoFullscreen = false;
+      syncCinema();
       syncActionVisibility();
     });
     for (const view of [player, cinema.view, backButton]) {
@@ -606,9 +638,15 @@ function openHome() {
     player.webContents.focus();
   }
 
+  window.on("app-command", (event, command) => {
+    if (command !== "browser-backward" || !player) return;
+    event.preventDefault();
+    void closePlayer();
+  });
   window.on("resize", layoutPlayer);
   function resizeAfterFullscreen() {
     layoutPlayer();
+    syncCinema();
     syncActionVisibility();
   }
   window.on("enter-full-screen", resizeAfterFullscreen);

@@ -63,7 +63,8 @@ function probeVideos() {
     return {
       index, duration: video.duration, seconds: video.currentTime,
       started: video.played.length > 0, paused: video.paused, area: rect.width * rect.height,
-      volume: video.volume, muted: video.muted, cinema: video.hasAttribute("data-kitsu-cinema"),
+      volume: video.volume, muted: video.muted, playbackRate: video.playbackRate,
+      cinema: video.hasAttribute("data-kitsu-cinema"),
     };
   }).filter(Boolean);
 }
@@ -235,8 +236,8 @@ function trackPlayback(contents, { startAt, tracking, save, onNearEnd, onVideo }
     selected = current;
     if (onVideo) {
       if (current.cinema !== cinemaEnabled) void sendVideoCommand(current, "cinema", cinemaEnabled);
-      const { duration, seconds, paused, volume, muted } = current;
-      onVideo({ duration, seconds, paused, volume, muted });
+      const { duration, seconds, paused, volume, muted, playbackRate } = current;
+      onVideo({ duration, seconds, paused, volume, muted, playbackRate });
     }
 
     if (!resumeReady) {

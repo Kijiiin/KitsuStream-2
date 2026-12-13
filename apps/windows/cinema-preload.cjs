@@ -8,6 +8,8 @@ window.addEventListener("DOMContentLoaded", () => {
   const volume = byId("volume");
   const sheet = byId("sheet");
   const languages = byId("languages");
+  const timeline = document.querySelector(".timeline");
+  const finishClock = new Intl.DateTimeFormat("it-IT", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const query = new URLSearchParams(location.search);
   byId("title").textContent = query.get("title");
   byId("episode").textContent = query.get("episode");
@@ -15,7 +17,10 @@ window.addEventListener("DOMContentLoaded", () => {
 
   let state;
   let hideTimer;
+  let cursorTimer;
   let singleClick;
+  let overBar = false;
+  let overToolbar = false;
   let dragging = false;
   let adjustingVolume = false;
   let keyboardNavigation = false;
@@ -28,12 +33,25 @@ window.addEventListener("DOMContentLoaded", () => {
     return (mins >= 60 ? Math.floor(mins / 60) + ":" + pad(mins % 60) : mins) + ":" + pad(seconds % 60);
   }
 
-  function activity() {
-    clearTimeout(hideTimer);
-    stage.classList.remove("quiet");
-    if (state?.paused || !sheet.hidden || dragging || adjustingVolume || keyboardNavigation) return;
-    hideTimer = setTimeout(() => stage.classList.add("quiet"), 4800);
+  function showControls(visible) {
+    if (visible === !stage.classList.contains("quiet")) return;
+    stage.classList.toggle("quiet", !visible);
+    send("controls", visible);
   }
+
+  function updateControls() {
+    clearTimeout(hideTimer);
+    if (overBar || overToolbar || !sheet.hidden || dragging || adjustingVolume || keyboardNavigation) {
+      showControls(true);
+    } else if (!stage.classList.contains("quiet")) {
+      hideTimer = setTimeout(() => showControls(false), 350);
+    }
+  }
+
+  ipcRenderer.on("cinema:toolbar", (_event, hovering) => {
+    overToolbar = hovering;
+    updateControls();
+  });
 
   function describe(id, label, key) {
     const button = byId(id);
@@ -44,11 +62,22 @@ window.addEventListener("DOMContentLoaded", () => {
   function showPosition(seconds) {
     byId("elapsed").textContent = clock(seconds);
     position.setAttribute("aria-valuetext", clock(seconds) + " di " + clock(position.max));
+    const remaining = state.duration - seconds;
+    byId("finish").hidden = !Number.isFinite(remaining) || remaining <= 0;
+    if (byId("finish").hidden) return;
+    const rate = state.playbackRate > 0 ? state.playbackRate : 1;
+    const end = new Date(Date.now() + remaining * 1000 / rate);
+    byId("finishTime").textContent = finishClock.format(end);
   }
 
   ipcRenderer.on("cinema:state", (_event, current) => {
-    const changed = !state || state.paused !== current.paused || state.original !== current.original ||
-      state.fullscreen !== current.fullscreen;
+    if (state?.original !== current.original || state?.fullscreen !== current.fullscreen) {
+      clearTimeout(hideTimer);
+      overBar = overToolbar = keyboardNavigation = false;
+      sheet.hidden = true;
+      languages.setAttribute("aria-expanded", "false");
+      showControls(false);
+    }
     state = current;
     byId("restore").hidden = !state.original;
     stage.hidden = state.original;
@@ -59,21 +88,19 @@ window.addEventListener("DOMContentLoaded", () => {
     describe("fullscreen", state.fullscreen ? "Esci da schermo intero" : "Schermo intero", "F");
     position.max = state.duration;
     byId("duration").textContent = clock(state.duration);
-    if (!dragging) {
-      position.value = state.seconds;
-      showPosition(state.seconds);
-    }
+    if (!dragging) position.value = state.seconds;
+    // The player sends a fresh sample every second, including while paused.
+    showPosition(dragging ? position.valueAsNumber : state.seconds);
     const silent = state.muted || state.volume === 0;
     byId("mute").classList.toggle("muted", silent);
     describe("mute", silent ? "Attiva audio" : "Disattiva audio", "M");
     if (!adjustingVolume) volume.value = state.muted ? 0 : state.volume;
-    if (changed) activity();
   });
 
   function closeMenu() {
     sheet.hidden = true;
     languages.setAttribute("aria-expanded", "false");
-    activity();
+    updateControls();
   }
 
   languages.onclick = () => {
@@ -83,7 +110,7 @@ window.addEventListener("DOMContentLoaded", () => {
     for (const label of sheet.querySelectorAll("label")) label.hidden = true;
     byId("status").hidden = false;
     byId("status").textContent = "Ricerca delle tracce…";
-    activity();
+    updateControls();
     send("tracks");
   };
   byId("close").onclick = closeMenu;
@@ -108,40 +135,51 @@ window.addEventListener("DOMContentLoaded", () => {
     byId("status").textContent = "Per le tracce disponibili apri i comandi del player originale.";
   });
 
-  // Only the uncovered video receives the gesture. Repeated button presses remain independent.
+  // Keep the first click pending so a double click can go fullscreen without pausing.
+  surface.onmousedown = event => {
+    if (event.button === 0 && event.detail === 2) clearTimeout(singleClick);
+  };
   surface.onclick = event => {
     clearTimeout(singleClick);
     singleClick = null;
     if (!sheet.hidden) return closeMenu();
-    if (event.detail > 1) return;
+    if (event.detail === 2) return;
     singleClick = setTimeout(() => {
       singleClick = null;
-      if (stage.classList.contains("quiet")) activity();
-      else {
-        clearTimeout(hideTimer);
-        stage.classList.add("quiet");
-      }
-    }, 300);
+      send("toggle");
+    }, 320);
   };
   surface.ondblclick = () => {
     clearTimeout(singleClick);
     singleClick = null;
     send("fullscreen");
   };
+  // Some mice deliver Back through Chromium instead of the Windows app command.
+  window.addEventListener("mouseup", event => {
+    if (event.button !== 3) return;
+    event.preventDefault();
+    clearTimeout(singleClick);
+    send("back");
+  }, true);
+
   stage.onpointermove = event => {
-    if (!singleClick && (event.movementX || event.movementY)) {
-      keyboardNavigation = false;
-      activity();
-    }
+    keyboardNavigation = false;
+    overToolbar = false;
+    overBar = event.clientY >= timeline.getBoundingClientRect().top - 6;
+    stage.classList.remove("idle");
+    clearTimeout(cursorTimer);
+    cursorTimer = setTimeout(() => stage.classList.add("idle"), 900);
+    updateControls();
   };
-  stage.onfocusin = activity;
+  stage.onpointerleave = () => {
+    overBar = false;
+    updateControls();
+  };
   stage.addEventListener("pointerdown", event => {
     keyboardNavigation = false;
     if (event.target === surface) return;
-    clearTimeout(singleClick);
-    singleClick = null;
     if (!sheet.contains(event.target) && !languages.contains(event.target)) closeMenu();
-    activity();
+    updateControls();
   });
   byId("play").onclick = () => send("toggle");
   byId("backward").onclick = () => send("skip", -10);
@@ -168,7 +206,7 @@ window.addEventListener("DOMContentLoaded", () => {
   function releaseSlider() {
     if (!dragging && !adjustingVolume) return;
     dragging = adjustingVolume = false;
-    activity();
+    updateControls();
   }
   window.addEventListener("pointerup", releaseSlider);
   window.addEventListener("pointercancel", releaseSlider);
@@ -178,7 +216,7 @@ window.addEventListener("DOMContentLoaded", () => {
     if (!state || state.original || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === "Tab") {
       keyboardNavigation = true;
-      activity();
+      updateControls();
       return;
     }
     if (event.key === "Escape") {
@@ -196,6 +234,5 @@ window.addEventListener("DOMContentLoaded", () => {
     if (!id) return;
     event.preventDefault();
     if (!event.repeat || event.key.startsWith("Arrow")) byId(id).click();
-    activity();
   });
 }, { once: true });

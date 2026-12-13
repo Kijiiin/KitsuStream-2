@@ -8,7 +8,7 @@
 </head>
 <body>
   <button id="restore" hidden>Torna a Cinema</button>
-  <main id="stage">
+  <main id="stage" class="quiet">
     <div id="surface"></div>
     <div id="controls">
       <header>
@@ -16,26 +16,25 @@
         <div id="episode"></div>
         <h1 id="title"></h1>
       </header>
-      <div class="transport">
-        <button id="backward" aria-label="Indietro di 10 secondi" title="Indietro di 10 secondi (←)">
-          <svg viewBox="0 0 24 24"><path d="M4 10a8.5 8.5 0 1 1 1.5 7M4 4v6h6"/></svg>
-          <span>10 s</span>
-        </button>
-        <button id="play" aria-label="Riproduci">
-          <svg viewBox="0 0 24 24" class="solid"><path id="playIcon" d="M6 4Q6 2 8 3L21 11Q23 12 21 13L8 21Q6 22 6 20Z"/><path id="pauseIcon" d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg>
-        </button>
-        <button id="forward" aria-label="Avanti di 10 secondi" title="Avanti di 10 secondi (→)">
-          <svg viewBox="0 0 24 24"><path d="M20 10a8.5 8.5 0 1 0-1.5 7M20 4v6h-6"/></svg>
-          <span>10 s</span>
-        </button>
-      </div>
       <footer>
         <div class="timeline">
           <output id="elapsed" aria-live="off">0:00</output>
           <input id="position" type="range" min="0" max="1" step="0.1" value="0" aria-label="Posizione nel video">
           <span id="duration">0:00</span>
+          <span id="finish" hidden>Finisce alle <time id="finishTime"></time></span>
         </div>
         <div class="bottom">
+          <button id="play" aria-label="Riproduci">
+            <svg viewBox="0 0 24 24" class="solid"><path id="playIcon" d="M6 4Q6 2 8 3L21 11Q23 12 21 13L8 21Q6 22 6 20Z"/><path id="pauseIcon" d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg>
+          </button>
+          <button id="backward" aria-label="Indietro di 10 secondi" title="Indietro di 10 secondi (←)">
+            <svg viewBox="0 0 24 24"><path d="M4 10a8.5 8.5 0 1 1 1.5 7M4 4v6h6"/></svg>
+            <span>10</span>
+          </button>
+          <button id="forward" aria-label="Avanti di 10 secondi" title="Avanti di 10 secondi (→)">
+            <svg viewBox="0 0 24 24"><path d="M20 10a8.5 8.5 0 1 0-1.5 7M20 4v6h-6"/></svg>
+            <span>10</span>
+          </button>
           <button id="mute" aria-label="Disattiva audio">
             <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path id="waves" d="M16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14"/><path id="silent" d="m16 10 5 5m0-5-5 5"/></svg>
           </button>
