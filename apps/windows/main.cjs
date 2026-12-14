@@ -33,6 +33,19 @@ function nextEpisodeLabel(episode) {
   return `Stagione ${episode.season} Â· Episodio ${episode.episode}`;
 }
 
+async function fetchEpisodeTitle(target) {
+  try {
+    const url = new URL(`api/tmdb/tv/${target.tmdbId}/season/${target.season}`, HOME);
+    const response = await net.fetch(url, { signal: AbortSignal.timeout(6000) });
+    if (!response.ok) return null;
+    const season = await response.json();
+    const episode = season.episodes?.find(item => item.episode_number === target.episode);
+    return typeof episode?.name === "string" ? episode.name.trim() || null : null;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchNextEpisode(tracking) {
   const { target } = tracking;
   if (target.kind !== "tv") return null;
@@ -396,12 +409,19 @@ function openHome() {
     });
     void contents.loadFile(path.join(__dirname, "cinema.html"), {
       query: {
-        title: target?.title || "",
-        episode: target?.kind === "tv" ? nextEpisodeLabel(target) : "",
+        title: target?.kind === "tv" ? `Episodio ${target.episode}` : target?.title || "",
+        episode: target?.kind === "tv" ? `${target.title}  ·  ${nextEpisodeLabel(target)}` : "",
       },
     }).then(() => {
       if (cinema?.view !== view || closingPlayer) return;
       cinema.ready = true;
+      if (target?.kind === "tv") {
+        void fetchEpisodeTitle(target).then(title => {
+          if (title && cinema?.view === view && !closingPlayer && !contents.isDestroyed()) {
+            contents.send("cinema:episode-title", title);
+          }
+        });
+      }
       refreshActions();
       syncCinema();
     }).catch(() => { /* Keep the original player usable if the controls cannot load. */ });

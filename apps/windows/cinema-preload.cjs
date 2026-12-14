@@ -13,6 +13,12 @@ window.addEventListener("DOMContentLoaded", () => {
   const query = new URLSearchParams(location.search);
   byId("title").textContent = query.get("title");
   byId("episode").textContent = query.get("episode");
+  if (query.get("episode")) {
+    byId("title").classList.add("episode-title");
+    ipcRenderer.on("cinema:episode-title", (_event, title) => {
+      byId("title").textContent = title;
+    });
+  }
   for (const icon of document.querySelectorAll("svg")) icon.setAttribute("aria-hidden", "true");
 
   let state;

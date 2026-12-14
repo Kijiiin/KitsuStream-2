@@ -137,3 +137,12 @@ select { margin-top: 5px; background: #30243f; border: 1px solid #635079; color:
 .row button:disabled { cursor: default; }
 .row button:disabled:hover { background: var(--panel); }
 #next:disabled { opacity: .7; background: var(--accent); }
+
+#episode { white-space: pre-wrap; overflow-wrap: anywhere; }
+h1.episode-title {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
