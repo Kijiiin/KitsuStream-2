@@ -8,7 +8,7 @@ window.addEventListener("DOMContentLoaded", () => {
   const volume = byId("volume");
   const sheet = byId("sheet");
   const languages = byId("languages");
-  const timeline = document.querySelector(".timeline");
+  const actionRow = document.querySelector(".row");
   const finishClock = new Intl.DateTimeFormat("it-IT", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const query = new URLSearchParams(location.search);
   byId("title").textContent = query.get("title");
@@ -94,7 +94,23 @@ window.addEventListener("DOMContentLoaded", () => {
     const silent = state.muted || state.volume === 0;
     byId("mute").classList.toggle("muted", silent);
     describe("mute", silent ? "Attiva audio" : "Disattiva audio", "M");
-    if (!adjustingVolume) volume.value = state.muted ? 0 : state.volume;
+    if (!adjustingVolume && !volumeTimer && feedback.hidden) volume.value = state.muted ? 0 : state.volume;
+  });
+
+  const mark = byId("mark");
+  const next = byId("next");
+  mark.onclick = () => send("mark");
+  next.onclick = () => send("next");
+  ipcRenderer.on("cinema:actions", (_event, actions) => {
+    mark.hidden = !actions;
+    next.hidden = !actions?.next;
+    if (!actions) return;
+    mark.disabled = actions.saved || actions.busy;
+    mark.querySelector("span").textContent = actions.saved ? "Segnato come visto"
+      : actions.waiting ? "In attesaâ€¦" : actions.busy ? "Salvataggioâ€¦"
+      : actions.error ? "Riprova il salvataggio" : "Segna come visto";
+    next.disabled = actions.busy;
+    next.title = actions.next;
   });
 
   function closeMenu() {
@@ -109,7 +125,7 @@ window.addEventListener("DOMContentLoaded", () => {
     languages.setAttribute("aria-expanded", "true");
     for (const label of sheet.querySelectorAll("label")) label.hidden = true;
     byId("status").hidden = false;
-    byId("status").textContent = "Ricerca delle tracce…";
+    byId("status").textContent = "Ricerca delle tracceâ€¦";
     updateControls();
     send("tracks");
   };
@@ -165,7 +181,7 @@ window.addEventListener("DOMContentLoaded", () => {
   stage.onpointermove = event => {
     keyboardNavigation = false;
     overToolbar = false;
-    overBar = event.clientY >= timeline.getBoundingClientRect().top - 6;
+    overBar = event.clientY >= actionRow.getBoundingClientRect().top - 6;
     stage.classList.remove("idle");
     clearTimeout(cursorTimer);
     cursorTimer = setTimeout(() => stage.classList.add("idle"), 900);
@@ -203,6 +219,32 @@ window.addEventListener("DOMContentLoaded", () => {
       send("volume", requestedLevel);
     }, 40);
   };
+  let feedbackTimer;
+  const feedback = byId("levelFeedback");
+  function changeLevel(direction) {
+    if (adjustingVolume || dragging) return;
+    const percent = Math.max(0, Math.min(100, Math.round(volume.valueAsNumber * 100) + 5 * direction));
+    volume.value = percent / 100;
+    volume.oninput();
+    feedback.textContent = "Volume " + percent + "%";
+    feedback.hidden = false;
+    clearTimeout(feedbackTimer);
+    feedbackTimer = setTimeout(() => feedback.hidden = true, 950);
+  }
+  function canChangeLevel(event) {
+    return state && !state.original && sheet.hidden && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+  }
+  stage.addEventListener("wheel", event => {
+    if (!canChangeLevel(event) || !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    event.preventDefault();
+    changeLevel(event.deltaY < 0 ? 1 : -1);
+  }, { passive: false });
+  window.addEventListener("keydown", event => {
+    if (!canChangeLevel(event) || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    changeLevel(event.key === "ArrowUp" ? 1 : -1);
+  });
+
   function releaseSlider() {
     if (!dragging && !adjustingVolume) return;
     dragging = adjustingVolume = false;

@@ -9,7 +9,7 @@ const { readWindowState, saveWindowState } = require("./window-state.cjs");
 
 const HOME = "https://kitsu-stream-2.vercel.app/";
 const HOME_ORIGIN = new URL(HOME).origin;
-const PROMPT_ORIGIN = "https://kitsustream.invalid";
+const ACTION_ORIGIN = "https://kitsustream.invalid";
 const GO_BACK = "https://kitsustream.invalid/back";
 const BACKGROUND = "#15122e";
 const SCROLLBARS = "html, * { scrollbar-color: #ab83d9 #211a39 !important; scrollbar-width: thin !important; }";
@@ -30,7 +30,7 @@ function httpsUrl(value) {
 }
 
 function nextEpisodeLabel(episode) {
-  return `Stagione ${episode.season} · Episodio ${episode.episode}`;
+  return `Stagione ${episode.season} Â· Episodio ${episode.episode}`;
 }
 
 async function fetchNextEpisode(tracking) {
@@ -136,7 +136,6 @@ function openHome() {
   function rememberMaximized() {
     if (!window.isFullScreen() && !window.isMinimized()) maximized = window.isMaximized();
   }
-  let prompt = null;
   let actions = null;
   let isVideoFullscreen = false;
   let completionOwner = null;
@@ -171,7 +170,7 @@ function openHome() {
       const { response } = await dialog.showMessageBox(window, {
         type: "question",
         title: "VibraVid",
-        message: enable ? "Attivare «Cerca su VibraVid» su questo PC?" : "Disattivare «Cerca su VibraVid» su questo PC?",
+        message: enable ? "Attivare Â«Cerca su VibraVidÂ» su questo PC?" : "Disattivare Â«Cerca su VibraVidÂ» su questo PC?",
         buttons: [enable ? "Attiva" : "Disattiva", "Annulla"],
         defaultId: 0,
         cancelId: 1,
@@ -208,7 +207,7 @@ function openHome() {
       await shell.openExternal(`vibravid://${search}`);
     } catch (error) {
       if (!window.isDestroyed()) await dialog.showMessageBox(window, {
-        type: "error", title: "VibraVid", message: "Impossibile aprire VibraVid. Controlla che l’app sia installata su questo PC.",
+        type: "error", title: "VibraVid", message: "Impossibile aprire VibraVid. Controlla che lâ€™app sia installata su questo PC.",
       });
     }
   });
@@ -260,33 +259,39 @@ function openHome() {
   });
   ipcMain.handle("playback:finish-result", (event, id, result) => {
     fromHome(event);
-    if (!completion || completion.requestId !== id || completion.tracking.owner !== completionOwner) return;
+    if (!completion || !completion.requestId || completion.requestId !== id ||
+        completion.tracking.owner !== completionOwner) return;
     clearTimeout(completion.timeout);
     completion.requestId = null;
     completion.saved = result?.ok === true;
+    completion.error = !completion.saved;
+    completion.waiting = false;
     if (result?.ok !== true) {
       refreshActions();
       playback.suspendSaving(false);
-      if (!completion.dismissed) showPrompt("retry");
       return;
     }
 
     const candidate = result.next;
-    const next = sanitizeTracking({ owner: completionOwner, target: candidate?.target });
+    const next = sanitizeTracking({ owner: completion.tracking.owner, target: candidate?.target });
     if (next?.target.kind === "tv" && completion.tracking.target.kind === "tv" &&
         next.target.tmdbId === completion.tracking.target.tmdbId && httpsUrl(candidate.url)) {
       completion.next = { url: candidate.url, tracking: next };
     }
     refreshActions();
-    if (!completion.dismissed) {
-      if (completion.next) showPrompt("next", nextEpisodeLabel(completion.next.tracking.target));
-      else showPrompt("saved");
-    }
   });
 
   function refreshActions() {
     if (!completion || !actions || closingPlayer) return;
-    if (completion.tracking.owner !== completionOwner) {
+    const allowed = completion.tracking.owner === completionOwner;
+    if (cinema?.ready) cinema.view.webContents.send("cinema:actions", allowed ? {
+      saved: completion.saved,
+      busy: Boolean(completion.requestId),
+      waiting: completion.waiting,
+      error: completion.error,
+      next: completion.next ? nextEpisodeLabel(completion.next.tracking.target) : "",
+    } : null);
+    if (!allowed) {
       actions.setVisible(false);
       return;
     }
@@ -306,7 +311,7 @@ function openHome() {
     const active = cinema?.ready && cinema.state && !cinema.original;
     const show = !isVideoFullscreen && !window.isFullScreen() && (!active || cinema.controlsVisible);
     backButton?.setVisible(show);
-    if (actions && completion) actions.setVisible(show && completion.tracking.owner === completionOwner);
+    if (actions && completion) actions.setVisible(!active && show && completion.tracking.owner === completionOwner);
   }
 
   // The upper actions live in separate views. Allow the pointer to move onto them.
@@ -335,7 +340,7 @@ function openHome() {
     view.webContents.send("cinema:state", {
       ...state, fullscreen: window.isFullScreen(), original,
     });
-    if (changed && !original && !prompt?.getVisible()) view.webContents.focus();
+    if (changed && !original) view.webContents.focus();
   }
 
   function useOriginalControls(original) {
@@ -360,6 +365,8 @@ function openHome() {
     contents.on("before-input-event", handleKeys);
     contents.ipc.on("cinema:command", async (event, command, value) => {
       if (cinema?.view !== view || closingPlayer || event.senderFrame !== contents.mainFrame) return;
+      if (command === "mark") return handleAction("/open");
+      if (command === "next") return handleAction("/next");
       if (command === "back") return void closePlayer();
       if (command === "controls") {
         cinema.controlsVisible = value === true;
@@ -395,6 +402,7 @@ function openHome() {
     }).then(() => {
       if (cinema?.view !== view || closingPlayer) return;
       cinema.ready = true;
+      refreshActions();
       syncCinema();
     }).catch(() => { /* Keep the original player usable if the controls cannot load. */ });
     return { view, ready: false, state: null, controlsVisible: false, original: false, startedFullscreen: window.isFullScreen() };
@@ -409,74 +417,33 @@ function openHome() {
     view.webContents.on("will-navigate", (event) => {
       event.preventDefault();
       const url = httpsUrl(event.url);
-      if (url?.origin === PROMPT_ORIGIN) setImmediate(() => {
-        if (actions === view) usePrompt(url.pathname);
+      if (url?.origin === ACTION_ORIGIN) setImmediate(() => {
+        if (actions === view) handleAction(url.pathname);
       });
     });
     window.contentView.addChildView(view);
     return view;
   }
 
-  function showPrompt(mode, label = "") {
-    if (!completion || closingPlayer) return;
-    if (prompt && completion.mode === mode) {
-      prompt.setVisible(true);
-      return;
-    }
-    const initialPrompt = !prompt;
-    completion.mode = mode;
-    if (!prompt) {
-      prompt = new WebContentsView({ webPreferences });
-      prompt.setBackgroundColor("#00000000");
-      configureContents(prompt.webContents);
-      prompt.webContents.on("before-input-event", handleKeys);
-      prompt.webContents.on("will-navigate", (event) => {
-        event.preventDefault();
-        const url = httpsUrl(event.url);
-        if (url?.origin === PROMPT_ORIGIN) {
-          const source = prompt;
-          setImmediate(() => { if (prompt === source) usePrompt(url.pathname); });
-        }
-      });
-      window.contentView.addChildView(prompt);
-    }
-    layoutPlayer();
-    void prompt.webContents.loadFile(path.join(__dirname, "player-finish.html"), {
-      query: { mode, label },
-    }).catch(() => {});
-    prompt.setVisible(true);
-    if (initialPrompt && completion.manual) prompt.webContents.focus();
-  }
-
-  function usePrompt(action) {
-    if (!completion || closingPlayer) return;
-    if (action === "/open" && !completion.saved && completion.tracking.owner === completionOwner) {
-      completion.dismissed = false;
-      completion.manual = true;
-      showPrompt(completion.requestId ? completion.mode : "offer");
-    }
-    if (action === "/dismiss" && prompt) {
-      completion.dismissed = true;
-      completion.manual = false;
-      prompt.setVisible(false);
-      (cinema?.view.getVisible() && !cinema.original ? cinema.view : player).webContents.focus();
-    }
-    if (action === "/confirm" && ["offer", "retry"].includes(completion.mode) &&
-        completion.tracking.owner === completionOwner) {
+  function handleAction(action) {
+    if (!completion || closingPlayer || completion.requestId ||
+        completion.tracking.owner !== completionOwner) return;
+    if (action === "/open" && !completion.saved) {
+      completion.error = false;
       const requestId = randomUUID();
       completion.requestId = requestId;
       playback.suspendSaving(true);
-      showPrompt("busy");
       refreshActions();
       completion.timeout = setTimeout(() => {
         if (completion?.requestId !== requestId) return;
         // Keep autosave paused until the user gets a reply or reopens playback.
         // A successful network write can return after the UI timeout.
-        if (!completion.dismissed) showPrompt("waiting");
+        completion.waiting = true;
+        refreshActions();
       }, 15000);
       home.send("playback:finish-request", { requestId, ...completion.tracking });
     }
-    if (action === "/next" && completion.next && !completion.requestId && completion.tracking.owner === completionOwner) {
+    if (action === "/next" && completion.next) {
       const next = completion.next;
       void closePlayer(false).then(() => {
         if (!window.isDestroyed() && !closingWindow) showPlayer(next.url, undefined, next.tracking);
@@ -497,13 +464,6 @@ function openHome() {
         ? { x: 12, y: toolbarTop === 60 && actions ? 118 : 58, width: 170, height: 42 }
         : { x: 0, y: 0, width, height });
     }
-    const promptWidth = Math.min(330, width - 24);
-    prompt?.setBounds({
-      x: width - promptWidth - 12,
-      y: Math.min(height - 152, Math.max(toolbarTop + 58, height - 286)),
-      width: promptWidth,
-      height: 152,
-    });
   }
 
   function closePlayer(restoreFocus = true) {
@@ -514,13 +474,12 @@ function openHome() {
         completion = null;
         isVideoFullscreen = false;
         if (cinema && !cinema.startedFullscreen && window.isFullScreen() && !closingWindow) window.setFullScreen(false);
-        for (const view of [prompt, actions, backButton, cinema?.view, player].filter(Boolean)) {
+        for (const view of [actions, backButton, cinema?.view, player].filter(Boolean)) {
           window.contentView.removeChildView(view);
           if (!view.webContents.isDestroyed()) view.webContents.close();
         }
         player = null;
         cinema = null;
-        prompt = null;
         actions = null;
         backButton = null;
         playback = null;
@@ -562,7 +521,7 @@ function openHome() {
     watchToolbar(backButton);
     cinema = createCinema(tracking?.target);
     completion = tracking ? {
-      tracking, mode: null, requestId: null, dismissed: false, manual: false, saved: false, next: null,
+      tracking, requestId: null, error: false, waiting: false, saved: false, next: null,
     } : null;
     playback = trackPlayback(player.webContents, {
       startAt,
@@ -575,14 +534,6 @@ function openHome() {
       save: (identity, seconds) => {
         outbox.add(identity, seconds);
         if (!home.isDestroyed()) home.send("playback:changed");
-      },
-      onNearEnd: (eligible) => {
-        if (!completion || completion.saved || completion.dismissed || completion.tracking.owner !== completionOwner) return;
-        if (eligible && !completion.mode) showPrompt("offer");
-        if (!eligible && completion.mode === "offer" && !completion.manual) {
-          prompt.setVisible(false);
-          completion.mode = null;
-        }
       },
     });
     player.setBackgroundColor(BACKGROUND);
@@ -617,15 +568,13 @@ function openHome() {
     if (completion) {
       const current = completion;
       actions = createActionView();
+      actions.setVisible(false);
       refreshActions();
       if (tracking.target.kind === "tv") {
         void fetchNextEpisode(tracking).then((next) => {
           if (completion !== current || closingPlayer || !next || completion.next) return;
           completion.next = next;
           refreshActions();
-          if (completion.saved && !completion.dismissed) {
-            showPrompt("next", nextEpisodeLabel(next.tracking.target));
-          }
         });
       }
     }
@@ -680,7 +629,7 @@ function openHome() {
     window.maximize();
     window.show();
   }
-  void loadPage(window, home, HOME, "Il sito di KitsuStream non è raggiungibile. Controlla la connessione e riapri l'app.");
+  void loadPage(window, home, HOME, "Il sito di KitsuStream non Ã¨ raggiungibile. Controlla la connessione e riapri l'app.");
 }
 
 app.whenReady().then(() => {

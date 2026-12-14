@@ -57,7 +57,6 @@ footer {
 }
 .timeline, .bottom { display: flex; align-items: center; gap: 12px; }
 .timeline { font-variant-numeric: tabular-nums; font-weight: 600; font-size: 14px; text-shadow: 0 1px 5px #000; }
-#finish { white-space: nowrap; border-left: 1px solid #ffffff50; padding-left: 14px; color: #e6deef; font-weight: 500; }
 #finishTime { color: var(--accent); font-weight: 700; }
 input { margin: 0; height: 30px; min-width: 0; accent-color: var(--accent); }
 #position { flex: 1; }
@@ -85,10 +84,8 @@ select { margin-top: 5px; background: #30243f; border: 1px solid #635079; color:
   #languages { padding: 0; }
   .bottom { gap: 6px; }
   .timeline { gap: 8px; font-size: 13px; }
-  #finish { padding-left: 8px; }
 }
 @media (max-width: 540px) {
-  #finish { position: absolute; right: var(--pad); margin-bottom: 48px; border: 0; padding: 0; }
   .bottom button { min-width: 36px; height: 36px; }
   #volume { flex: 0 1 80px; }
   #stage:not(.fullscreen) header { padding-top: 122px; }
@@ -109,3 +106,34 @@ select { margin-top: 5px; background: #30243f; border: 1px solid #635079; color:
   #stage:not(.fullscreen) #sheet { bottom: 4px; max-height: calc(100% - 122px); }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+.row{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+
+.row button,#finish{display:flex;align-items:center;gap:9px;padding:0 16px;height:48px;border-radius:14px}
+
+#finish{margin-right:auto;background:var(--panel);border:1px solid #e5ccff1f;font-weight:600;font-size:16px}
+
+#finishTime{font-size:25px;font-variant-numeric:tabular-nums}
+
+#next{background:var(--accent);color:var(--ink)}
+
+#next:hover{background:#f3e7ff}
+
+.row svg{width:20px;height:20px}
+
+@media(max-width:720px){.row{gap:5px}
+.row button,#finish{font-size:12px;padding:0 8px;gap:4px;height:38px}
+#finishTime{font-size:18px}
+}
+
+@media(max-width:510px){#finish{width:100%;background:none;border:none;padding:0}
+.row{justify-content:flex-end}
+}
+
+#levelFeedback{position:absolute;z-index:2;left:50%;top:12%;transform:translateX(-50%);background:var(--panel);border:1px solid #e5ccff33;color:var(--accent);font-weight:600;font-size:18px;border-radius:14px;padding:12px 20px;pointer-events:none}
+
+#finish[hidden] + #mark { margin-left: auto; }
+#mark[hidden] + #next { margin-left: auto; }
+.row button:disabled { cursor: default; }
+.row button:disabled:hover { background: var(--panel); }
+#next:disabled { opacity: .7; background: var(--accent); }
