@@ -1,6 +1,6 @@
 {
   "name": "kitsustream",
-  "version": "2.4.9",
+  "version": "2.5.2",
   "description": "KitsuStream per Windows",
   "author": "KitsuStream",
   "private": true,
@@ -30,7 +30,18 @@
       "player-finish.js",
       "player-actions.html",
       "player-actions.js",
-      "player-chrome.css"
+      "player-chrome.css",
+      "download-window.cjs",
+      "downloads.cjs",
+      "transfer.cjs",
+      "library.html",
+      "library-preload.cjs",
+      "library.css",
+      "offline.html",
+      "offline.js",
+      "offline-preload.cjs",
+      "vendor/hls.min.js",
+      "vendor/LICENSE"
     ],
     "win": {
       "target": [

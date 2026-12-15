@@ -85,3 +85,58 @@ if (location.origin === "https://kitsu-stream-2.vercel.app") {
   window.addEventListener("DOMContentLoaded", installVibraVidButton, { once: true });
 
 }
+
+if(location.origin==="https://kitsu-stream-2.vercel.app"){
+  window.addEventListener("DOMContentLoaded",()=>{
+    function add(parent,id,label,items){
+      if(!parent||parent.querySelector("[data-kitsu-download="+id+"]"))return;
+      const b=document.createElement("button");
+      b.type="button";b.className="btn btn-outline btn-sm";b.dataset.kitsuDownload=id;b.textContent="↓ "+label;
+      b.onclick=e=>{if(e.isTrusted){e.preventDefault();e.stopPropagation();ipcRenderer.send("dl:open",items())}};
+      parent.append(b);
+    }
+    function target(row){
+      const match=location.pathname.match(/^\/(film|serie)\/(\d+)\/?$/);
+      const title=document.querySelector(".detail-text h1")?.textContent.trim();
+      if(!match||!title)return null;
+      const t={kind:row?"tv":"movie",tmdbId:Number(match[2]),title};
+      try {
+        const img=(row||document.querySelector(".detail-text")?.parentElement)?.querySelector("img");
+        const u=new URL(img.currentSrc||img.src);
+        t.image=u.searchParams.get("url")||u.href;
+      }catch{}
+      if(row){
+        if(row.querySelector(".check:disabled"))return null;
+        const season=Number(document.querySelector('[aria-label="Stagioni"] [role=tab][aria-selected=true]')?.textContent.match(/\d+/)?.[0]);
+        const ep=row.querySelector(".info strong")?.textContent.trim().match(/^(\d+)\.\s*(.*)/);
+        if(!ep||!season)return null;
+        Object.assign(t,{season,episode:Number(ep[1]),name:ep[2]});
+      }
+      return t;
+    }
+    const rows=()=>Array.from(document.querySelectorAll(".ep-row"));
+    function episodeList(){
+      const episodes=rows().map(target).filter(Boolean);
+      return episodes.map((item,i)=>{
+        const next=episodes[i+1];
+        return next && next.episode===item.episode+1 ? {...item,following:next} : item;
+      });
+    }
+    let pending=false;
+    function update(){
+      pending=false;
+      add(document.querySelector(".header-inner .nav")||document.querySelector(".header-inner"),"library","Download",()=>[]);
+      const detail=document.querySelector(".detail-text");
+      if(!detail)return;
+      if(location.pathname.startsWith("/film/"))add(detail.querySelector(".row")||detail,"movie","Scarica film",()=>[target()].filter(Boolean));
+      if(location.pathname.startsWith("/serie/")){
+        const episodes=rows();
+        for(const row of episodes)if(target(row))add(row.querySelector(".info"),"episode","Scarica",()=>episodeList().filter(t=>t.episode===target(row)?.episode));
+        if(episodes.length)add(document.querySelector('[aria-label="Stagioni"]')?.parentElement||detail,"season","Scarica stagione",()=>episodeList());
+      }
+    }
+    new MutationObserver(()=>{if(!pending){pending=true;requestAnimationFrame(update)}}).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["aria-selected","disabled"]});
+    update();
+  });
+}
+

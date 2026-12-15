@@ -102,6 +102,7 @@ async function loadPage(window, contents, url, errorMessage) {
     await contents.loadURL(url);
   } catch (error) {
     if (window.isDestroyed() || contents.isDestroyed() || error.code === "ERR_ABORTED" || error.errno === -3) return;
+    if (contents === window.webContents) return;
     await dialog.showMessageBox(window, { type: "error", title: "KitsuStream", message: errorMessage });
   }
 }
@@ -153,7 +154,7 @@ function openHome() {
   function tryAutoNext() {
     if (!autoNext || !completion?.pendingNext || !completion.next ||
         completion.requestId || closingPlayer || closingWindow ||
-        completion.tracking.owner !== completionOwner) return;
+        !allowedCompletion()) return;
     // Use the same completion transaction as the manual watched button.
     // Keep pendingNext until the account confirms the write.
     if (!completion.saved) {
@@ -171,6 +172,30 @@ function openHome() {
   let actions = null;
   let isVideoFullscreen = false;
   let completionOwner = null;
+  const downloads = require("./download-window.cjs").install({
+    win: window, home, origin: HOME_ORIGIN, owner: () => completionOwner,
+    isPlaying: () => Boolean(player), play: playLocal,
+  });
+  function playLocal(job) {
+    showPlayer(null, job.position || undefined, {owner:job.target.owner, target:job.target}, job);
+  }
+  function allowedCompletion() {
+    return Boolean(completion && (completion.local || completion.tracking.owner === completionOwner));
+  }
+  let syncingJob;
+  function syncWatched() {
+    if (!completionOwner || syncingJob || home.isDestroyed()) return;
+    const job=downloads.library.jobs.find(j=>j.pendingSync && j.target.owner===completionOwner);
+    if (!job) return;
+    const requestId=randomUUID();
+    syncingJob={job,requestId};
+    const {owner,following,image,...target}=job.target;
+    home.send("playback:finish-request",{requestId,owner:completionOwner,target});
+    setTimeout(()=>{if(syncingJob?.requestId===requestId)syncingJob=null},60000).unref();
+  }
+  const offlineTimer=setInterval(syncWatched,30000);
+  window.once("closed",()=>clearInterval(offlineTimer));
+
   let completion = null;
   const outbox = openOutbox(app.getPath("userData"));
 
@@ -246,7 +271,7 @@ function openHome() {
 
   home.on("context-menu", (_event, params) => {
     if (player || httpsUrl(home.getURL())?.origin !== HOME_ORIGIN) return;
-    const items = [];
+    const items = [{ label: "Download · Ctrl+J", click: () => downloads.show() }];
     if (params.isEditable) {
       items.push({ role: "cut", enabled: params.editFlags.canCut },
         { role: "copy", enabled: params.editFlags.canCopy },
@@ -286,13 +311,24 @@ function openHome() {
 
   ipcMain.handle("playback:finish-owner", (event, owner) => {
     fromHome(event);
+    setImmediate(syncWatched);
     completionOwner = typeof owner === "string" && owner.length > 0 && owner.length <= 128 ? owner : null;
     refreshActions();
   });
   ipcMain.handle("playback:finish-result", (event, id, result) => {
     fromHome(event);
+    if (syncingJob?.requestId===id) {
+      const job=syncingJob.job;
+      syncingJob=null;
+      if(result?.ok && job.target.owner===completionOwner){
+        job.pendingSync=false;
+        downloads.library.save();
+        syncWatched();
+      }
+      return;
+    }
     if (!completion || !completion.requestId || completion.requestId !== id ||
-        completion.tracking.owner !== completionOwner) return;
+        !allowedCompletion()) return;
     clearTimeout(completion.timeout);
     completion.requestId = null;
     completion.saved = result?.ok === true;
@@ -328,7 +364,7 @@ function openHome() {
 
   function refreshActions() {
     if (!completion || !actions || closingPlayer) return;
-    const allowed = completion.tracking.owner === completionOwner;
+    const allowed = allowedCompletion();
     if (cinema?.ready) cinema.view.webContents.send("cinema:actions", allowed ? {
       saved: completion.saved,
       busy: Boolean(completion.requestId),
@@ -359,7 +395,7 @@ function openHome() {
     const active = cinema?.ready && cinema.state && !cinema.original;
     const show = !isVideoFullscreen && !window.isFullScreen() && (!active || cinema.controlsVisible);
     backButton?.setVisible(show);
-    if (actions && completion) actions.setVisible(!active && show && completion.tracking.owner === completionOwner);
+    if (actions && completion) actions.setVisible(!active && show && allowedCompletion());
   }
 
   // The upper actions live in separate views. Allow the pointer to move onto them.
@@ -414,7 +450,7 @@ function openHome() {
     contents.ipc.on("cinema:command", async (event, command, value) => {
       if (cinema?.view !== view || closingPlayer || event.senderFrame !== contents.mainFrame) return;
       if (command === "auto-next") {
-        if (!completion?.next || completion.tracking.owner !== completionOwner ||
+        if (!completion?.next || !allowedCompletion() ||
             typeof value !== "boolean") return;
         autoNext = value;
         if (!autoNext) completion.pendingNext = false;
@@ -462,7 +498,8 @@ function openHome() {
       if (cinema?.view !== view || closingPlayer) return;
       cinema.ready = true;
       if (target?.kind === "tv") {
-        void fetchEpisodeTitle(target).then(title => {
+        if(completion?.local && target.name) contents.send("cinema:episode-title",target.name);
+        else void fetchEpisodeTitle(target).then(title => {
           if (title && cinema?.view === view && !closingPlayer && !contents.isDestroyed()) {
             contents.send("cinema:episode-title", title);
           }
@@ -493,8 +530,17 @@ function openHome() {
 
   function handleAction(action) {
     if (!completion || closingPlayer || completion.requestId ||
-        completion.tracking.owner !== completionOwner) return;
+        !allowedCompletion()) return;
     if (action === "/open" && !completion.saved) {
+      if (completion.local) {
+        completion.saved=true;
+        playback.suspendSaving(true);
+        completion.local.pendingSync=Boolean(completion.tracking.owner);
+        downloads.watched(completion.local);
+        refreshActions();
+        syncWatched();
+        return;
+      }
       completion.error = false;
       const requestId = randomUUID();
       completion.requestId = requestId;
@@ -512,7 +558,7 @@ function openHome() {
     if (action === "/next" && completion.next) {
       const next = completion.next;
       void closePlayer(false).then(() => {
-        if (!window.isDestroyed() && !closingWindow) showPlayer(next.url, undefined, next.tracking);
+        if (!window.isDestroyed() && !closingWindow) next.local ? playLocal(next.local) : showPlayer(next.url, undefined, next.tracking);
       });
     }
   }
@@ -537,6 +583,7 @@ function openHome() {
     if (!closingPlayer) {
       closingPlayer = playback.finish().finally(() => {
         clearTimeout(completion?.timeout);
+        if (completion?.local) downloads.finish(restoreFocus && !closingWindow);
         completion = null;
         isVideoFullscreen = false;
         if (cinema && !cinema.startedFullscreen && window.isFullScreen() && !closingWindow) window.setFullScreen(false);
@@ -558,6 +605,11 @@ function openHome() {
 
   function handleKeys(event, input) {
     if (input.type !== "keyDown") return;
+    if(input.control && input.code==="KeyJ" && !player){
+      event.preventDefault();
+      if(!input.isAutoRepeat)downloads.show();
+      return;
+    }
     if (player && (input.key === "BrowserBack" || input.code === "BrowserBack")) {
       event.preventDefault();
       if (!input.isAutoRepeat) void closePlayer();
@@ -579,15 +631,17 @@ function openHome() {
     }
   }
 
-  function showPlayer(url, startAt, tracking) {
-    const videoView = new WebContentsView({ webPreferences });
+  function showPlayer(url, startAt, tracking, local = null) {
+    const videoView = new WebContentsView({ webPreferences: local ? {
+      ...webPreferences, preload: path.join(__dirname,"offline-preload.cjs"), autoplayPolicy:"no-user-gesture-required"
+    } : webPreferences });
     const controlView = new WebContentsView({ webPreferences });
     player = videoView;
     backButton = controlView;
     watchToolbar(backButton);
     cinema = createCinema(tracking?.target);
     completion = tracking ? {
-      tracking, pendingNext: false, requestId: null, error: false, waiting: false, saved: false, next: null,
+      local, tracking, pendingNext: false, requestId: null, error: false, waiting: false, saved: Boolean(local?.watched), next: null,
     } : null;
     playback = trackPlayback(player.webContents, {
       startAt,
@@ -595,7 +649,7 @@ function openHome() {
       onEnded: () => {
         if (player !== videoView || closingPlayer || !autoNext ||
             completion?.tracking.target.kind !== "tv" ||
-            completion.tracking.owner !== completionOwner) return;
+            !allowedCompletion()) return;
         completion.pendingNext = true;
         tryAutoNext();
       },
@@ -608,6 +662,14 @@ function openHome() {
         syncCinema();
       },
       save: (identity, seconds) => {
+        if (local) {
+          downloads.save(local,seconds);
+          if (!identity.owner || local.watched) return;
+        }
+        if(local){
+          const {owner,following,image,...target}=identity.target;
+          identity={owner:identity.owner,target};
+        }
         outbox.add(identity, seconds);
         if (!home.isDestroyed()) home.send("playback:changed");
       },
@@ -646,7 +708,13 @@ function openHome() {
       actions = createActionView();
       actions.setVisible(false);
       refreshActions();
-      if (tracking.target.kind === "tv") {
+      if (local) {
+        const following=downloads.next(local);
+        if(following){
+          completion.next={local:following,tracking:{owner:following.target.owner,target:following.target}};
+          refreshActions();
+        }
+      } else if (tracking.target.kind === "tv") {
         void fetchNextEpisode(tracking).then((next) => {
           if (completion !== current || closingPlayer || !next || completion.next) return;
           completion.next = next;
@@ -659,7 +727,8 @@ function openHome() {
     void backButton.webContents.loadFile(path.join(__dirname, "player-back.html")).catch(() => {
       // The control may be closed before its local page has finished loading.
     });
-    void loadPage(window, player.webContents, url, "Impossibile aprire il player. Torna a KitsuStream e riprova.");
+    if(local) downloads.open(local,player.webContents);
+    else void loadPage(window, player.webContents, url, "Impossibile aprire il player. Torna a KitsuStream e riprova.");
     player.webContents.focus();
   }
 
@@ -705,6 +774,11 @@ function openHome() {
     window.maximize();
     window.show();
   }
+  home.on("did-fail-load",(_,code,desc,url,mainFrame)=>{
+    if(mainFrame && code!==-3 && !window.isDestroyed() && !player) {
+      downloads.show();
+    }
+  });
   void loadPage(window, home, HOME, "Il sito di KitsuStream non Ã¨ raggiungibile. Controlla la connessione e riapri l'app.");
 }
 

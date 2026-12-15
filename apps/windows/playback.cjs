@@ -115,6 +115,17 @@ async function controlVideo({ index, duration, command, value }) {
       video.muted = level === 0;
     }
   } else {
+    if (location.protocol === "file:" && window.offlineHls) {
+      const h=window.offlineHls;
+      if(command==="tracks")return {
+        audio:h.audioTracks.map(t=>t.name),audioIndex:h.audioTrack,
+        subtitles:h.subtitleTracks.length?["Disattivati",...h.subtitleTracks.map(t=>t.name)]:[],
+        subtitleIndex:h.subtitleTrack+1
+      };
+      if(command==="audio")h.audioTrack=value;
+      if(command==="subtitles")h.subtitleTrack=value-1;
+      return true;
+    }
     const vjs = video.closest(".video-js");
     const player = vjs && window.videojs?.getPlayer?.(vjs.id);
     const jwAudio = jw?.getAudioTracks && jw?.setCurrentAudioTrack;
@@ -215,7 +226,7 @@ function trackPlayback(contents, { startAt, tracking, save, onNearEnd, onVideo, 
         return [];
       }
     }));
-    const minDuration = tracking?.target.kind === "movie" ? 300 : 90;
+    const minDuration = contents.getURL?.().startsWith("file:") ? 1 : tracking?.target.kind === "movie" ? 300 : 90;
     const candidates = reports.flat().filter((video) => Number.isFinite(video.duration) &&
       video.duration >= minDuration && Number.isFinite(video.seconds) && video.seconds >= 0);
     // Keep using the selected video while its frame and duration are stable.
