@@ -105,11 +105,15 @@ window.addEventListener("DOMContentLoaded", () => {
 
   const mark = byId("mark");
   const next = byId("next");
+  const autoNext = byId("autoNext");
+  autoNext.onclick = () => send("auto-next", autoNext.getAttribute("aria-checked") !== "true");
   mark.onclick = () => send("mark");
   next.onclick = () => send("next");
   ipcRenderer.on("cinema:actions", (_event, actions) => {
     mark.hidden = !actions;
     next.hidden = !actions?.next;
+    autoNext.hidden = next.hidden;
+    autoNext.setAttribute("aria-checked", String(actions?.autoNext === true));
     if (!actions) return;
     mark.disabled = actions.saved || actions.busy;
     mark.querySelector("span").textContent = actions.saved ? "Segnato come visto"

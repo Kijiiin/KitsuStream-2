@@ -144,6 +144,19 @@ function openHome() {
   let backButton = null;
   let playback = null;
   let closingPlayer = null;
+  const autoNextFile = path.join(app.getPath("userData"), "auto-next.json");
+  let autoNext = false;
+  try {
+    autoNext = JSON.parse(fs.readFileSync(autoNextFile, "utf8")) === true;
+  } catch { /* First launch or missing preference. */ }
+
+  function tryAutoNext() {
+    if (!autoNext || !completion?.pendingNext || !completion.next ||
+        completion.requestId || closingPlayer || closingWindow ||
+        completion.tracking.owner !== completionOwner) return;
+    completion.pendingNext = false;
+    handleAction("/next");
+  }
   let closingWindow = false;
   let maximized = restored?.maximized ?? false;
   function rememberMaximized() {
@@ -302,12 +315,15 @@ function openHome() {
       busy: Boolean(completion.requestId),
       waiting: completion.waiting,
       error: completion.error,
+      autoNext,
       next: completion.next ? nextEpisodeLabel(completion.next.tracking.target) : "",
     } : null);
     if (!allowed) {
       actions.setVisible(false);
       return;
     }
+    tryAutoNext();
+    if (closingPlayer) return;
     const next = completion.next;
     layoutPlayer();
     void actions.webContents.loadFile(path.join(__dirname, "player-actions.html"), {
@@ -378,6 +394,17 @@ function openHome() {
     contents.on("before-input-event", handleKeys);
     contents.ipc.on("cinema:command", async (event, command, value) => {
       if (cinema?.view !== view || closingPlayer || event.senderFrame !== contents.mainFrame) return;
+      if (command === "auto-next") {
+        if (!completion?.next || completion.tracking.owner !== completionOwner ||
+            typeof value !== "boolean") return;
+        autoNext = value;
+        if (!autoNext) completion.pendingNext = false;
+        try {
+          fs.writeFileSync(autoNextFile, JSON.stringify(autoNext));
+        } catch { /* Keep the choice for this session. */ }
+        refreshActions();
+        return;
+      }
       if (command === "mark") return handleAction("/open");
       if (command === "next") return handleAction("/next");
       if (command === "back") return void closePlayer();
@@ -541,12 +568,22 @@ function openHome() {
     watchToolbar(backButton);
     cinema = createCinema(tracking?.target);
     completion = tracking ? {
-      tracking, requestId: null, error: false, waiting: false, saved: false, next: null,
+      tracking, pendingNext: false, requestId: null, error: false, waiting: false, saved: false, next: null,
     } : null;
     playback = trackPlayback(player.webContents, {
       startAt,
       tracking,
+      onEnded: () => {
+        if (player !== videoView || closingPlayer || !autoNext ||
+            completion?.tracking.target.kind !== "tv" ||
+            completion.tracking.owner !== completionOwner) return;
+        completion.pendingNext = true;
+        tryAutoNext();
+      },
       onVideo: (state) => {
+        if (player === videoView && completion && state && state.seconds < state.duration - 0.5) {
+          completion.pendingNext = false;
+        }
         if (player !== videoView || closingPlayer) return;
         cinema.state = state;
         syncCinema();

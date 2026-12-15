@@ -62,7 +62,7 @@ function probeVideos() {
     if (!visible || video.readyState < 1 || !Number.isFinite(video.duration)) return null;
     return {
       index, duration: video.duration, seconds: video.currentTime,
-      started: video.played.length > 0, paused: video.paused, area: rect.width * rect.height,
+      ended: video.ended, started: video.played.length > 0, paused: video.paused, area: rect.width * rect.height,
       volume: video.volume, muted: video.muted, playbackRate: video.playbackRate,
       cinema: video.hasAttribute("data-kitsu-cinema"),
     };
@@ -178,8 +178,9 @@ function withTimeout(promise, seconds = 0.5) {
   });
 }
 
-function trackPlayback(contents, { startAt, tracking, save, onNearEnd, onVideo }) {
+function trackPlayback(contents, { startAt, tracking, save, onNearEnd, onVideo, onEnded }) {
   let latest = 0;
+  let wasEnded = false;
   let savingSuspended = false;
   let saved = 0;
   let lastWrite = Date.now();
@@ -255,6 +256,9 @@ function trackPlayback(contents, { startAt, tracking, save, onNearEnd, onVideo }
     if (!resumeReady || !current.started) return;
 
     latest = Math.floor(current.seconds);
+    const ended = current.ended === true && current.seconds >= current.duration - 0.5;
+    if (ended && !wasEnded) onEnded?.();
+    wasEnded = ended;
     onNearEnd?.(current.seconds >= current.duration * 0.95);
     if ((current.paused && !paused) || Date.now() - lastWrite >= 15000) record();
     paused = current.paused;
