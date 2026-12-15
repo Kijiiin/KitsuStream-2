@@ -154,6 +154,12 @@ function openHome() {
     if (!autoNext || !completion?.pendingNext || !completion.next ||
         completion.requestId || closingPlayer || closingWindow ||
         completion.tracking.owner !== completionOwner) return;
+    // Use the same completion transaction as the manual watched button.
+    // Keep pendingNext until the account confirms the write.
+    if (!completion.saved) {
+      handleAction("/open");
+      return;
+    }
     completion.pendingNext = false;
     handleAction("/next");
   }
@@ -293,11 +299,24 @@ function openHome() {
     completion.error = !completion.saved;
     completion.waiting = false;
     if (result?.ok !== true) {
-      refreshActions();
+      completion.pendingNext = false;
       playback.suspendSaving(false);
+      refreshActions();
       return;
     }
 
+    const { owner, target } = completion.tracking;
+    if (target.kind === "tv") {
+      const key = `tv:${target.tmdbId}:${target.season}:${target.episode}`;
+      const queued = outbox.read(owner).find(entry => entry.key === key);
+      if (queued) {
+        try {
+          outbox.acknowledge(owner, key, queued.revision);
+        } catch (error) {
+          console.warn("KitsuStream: pulizia del progresso locale non riuscita", error);
+        }
+      }
+    }
     const candidate = result.next;
     const next = sanitizeTracking({ owner: completion.tracking.owner, target: candidate?.target });
     if (next?.target.kind === "tv" && completion.tracking.target.kind === "tv" &&
