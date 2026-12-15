@@ -83,10 +83,8 @@ public final class MainActivity extends Activity {
         long lastSaved;
         long lastWrite = SystemClock.elapsedRealtime();
         String requestId;
-        String prompt;
+        String markStatus;
         Next next;
-        boolean dismissed;
-        boolean manual;
         boolean completed;
 
         Session(WebView player, Tracking tracking, long startAt) {
@@ -120,7 +118,6 @@ public final class MainActivity extends Activity {
             return insets;
         });
         root.addOnLayoutChangeListener((view, l, t, r, b, ol, ot, or, ob) -> {
-            if (controls != null && r - l != or - ol) controls.fitPrompt();
             if (session != null) updatePictureInPictureParams();
         });
         setContentView(root);
@@ -310,7 +307,6 @@ public final class MainActivity extends Activity {
                     completionOwner = owner != null && !owner.isEmpty() && owner.length() <= 128 ? owner : null;
                     offlineState().edit().putString("owner",completionOwner).apply();
                     flushOffline();refreshControls();
-                    if (!canFinish(session) && controls != null) controls.hidePrompt();
                     break;
                 case "finishResult":
                     if(!offlineResult(args.getString(0),args.getJSONObject(1)))finishResult(args.getString(0), args.getJSONObject(1));
@@ -352,7 +348,6 @@ public final class MainActivity extends Activity {
                 controls.toolbar.setVisibility(View.GONE);
                 root.addView(view, fill());
                 setFullscreen(true);
-                controls.fitPrompt();
                 updatePictureInPictureParams();
             }
 
@@ -370,7 +365,7 @@ public final class MainActivity extends Activity {
             WebViewCompat.addDocumentStartJavaScript(player, mediaScript, Collections.singleton("*"));
         }
 
-        controls = new PlayerControls(this, root, this::openConfirm, this::advance);
+        controls = new PlayerControls(this, this::confirm, this::advance);
 
         playerPanel = new LinearLayout(this);
         playerPanel.setOrientation(LinearLayout.VERTICAL);
@@ -406,7 +401,6 @@ public final class MainActivity extends Activity {
                     if (session != current || result == null || current.next != null) return;
                     current.next = result;
                     refreshControls();
-                    if (current.completed && !current.dismissed) showPrompt("next");
                 });
             });
         }
@@ -638,12 +632,6 @@ public final class MainActivity extends Activity {
             if (!current.resumeReady || !sample.optBoolean("started")) return;
             current.position = (long) seconds;
             if (sample.optBoolean("justPaused") || time - current.lastWrite >= 15000) save(current);
-            if (!canFinish(current) || current.completed || current.dismissed || current.requestId != null) return;
-            if (seconds >= duration * .95 && current.prompt == null) showPrompt("offer");
-            if (seconds < duration * .95 && "offer".equals(current.prompt) && !current.manual) {
-                controls.hidePrompt();
-                current.prompt = null;
-            }
         } catch (Exception ignored) { }
     }
 
@@ -663,24 +651,8 @@ public final class MainActivity extends Activity {
 
     private void refreshControls() {
         if (session != null && controls != null) {
-            controls.update(canFinish(session), session.completed, session.requestId != null, session.next);
+            controls.update(canFinish(session), session.completed, session.requestId != null, session.markStatus, session.next);
         }
-    }
-
-    private void openConfirm() {
-        Session current = session;
-        if (!canFinish(current) || current.completed) return;
-        current.dismissed = false;
-        current.manual = true;
-        showPrompt(current.requestId == null ? "offer" : "busy");
-    }
-
-    private void dismiss() {
-        if (session == null) return;
-        controls.hidePrompt();
-        session.prompt = null;
-        session.dismissed = true;
-        session.manual = false;
     }
 
     private void confirm() {
@@ -688,11 +660,14 @@ public final class MainActivity extends Activity {
         if (!canFinish(current) || current.completed || current.requestId != null || homeChannel == null) return;
         current.requestId = UUID.randomUUID().toString();
         String id = current.requestId;
-        showPrompt("busy");
+        current.markStatus = "Salvataggio…";
         refreshControls();
         emit("finish", object("requestId", id, "owner", current.tracking.owner, "target", current.tracking.target));
         ui.postDelayed(() -> {
-            if (session == current && id.equals(current.requestId) && !current.dismissed) showPrompt("waiting");
+            if (session == current && id.equals(current.requestId)) {
+                current.markStatus = "In attesa…";
+                refreshControls();
+            }
         }, 15000);
     }
 
@@ -721,6 +696,7 @@ public final class MainActivity extends Activity {
         if (!canFinish(current) || !id.equals(current.requestId)) return;
         current.requestId = null;
         current.completed = result.optBoolean("ok");
+        current.markStatus = current.completed ? null : "Riprova il salvataggio";
         if (current.completed && current.tracking.isEpisode()) {
             JSONObject next = result.optJSONObject("next");
             if (next != null && https(next.optString("url"))) {
@@ -731,32 +707,6 @@ public final class MainActivity extends Activity {
             }
         }
         refreshControls();
-        if (!current.dismissed) showPrompt(current.completed ? (current.next == null ? "saved" : "next") : "retry");
-    }
-
-    private void showPrompt(String mode) {
-        if (session == null || controls == null) return;
-        session.prompt = mode;
-        if (pipChromeHidden) return;
-        switch (mode) {
-            case "busy":
-                controls.prompt("Salvataggio in corso…", null, null, null, this::dismiss);
-                break;
-            case "waiting":
-                controls.prompt("Salvataggio in attesa", "In attesa di una risposta dal sito.", null, null, this::dismiss);
-                break;
-            case "retry":
-                controls.prompt("Salvataggio non riuscito", "Puoi riprovare senza perdere il minutaggio.", "Riprova", this::confirm, this::dismiss);
-                break;
-            case "next":
-                controls.prompt("Segnato come visto", session.next.label(), "Prossimo episodio", this::advance, this::dismiss);
-                break;
-            case "saved":
-                controls.prompt("Segnato come visto", null, null, null, this::dismiss);
-                break;
-            default:
-                controls.prompt("Segnare come visto?", null, "Segna come visto", this::confirm, this::dismiss);
-        }
     }
 
     private void advance() {
@@ -771,7 +721,6 @@ public final class MainActivity extends Activity {
         if (current == null) return;
         save(current);
         exitFullscreen();
-        controls.hidePrompt();
         root.removeView(playerPanel);
         current.stage.removeView(current.player);
         if(current.expanded)setFullscreen(false);
@@ -848,8 +797,6 @@ public final class MainActivity extends Activity {
         if (home != null) home.setVisibility(hidden ? View.INVISIBLE : View.VISIBLE);
         if (controls != null) {
             controls.toolbar.setVisibility(hidden || fullscreenView != null || (session!=null && session.expanded) ? View.GONE : View.VISIBLE);
-            if (hidden) controls.hidePrompt();
-            else if (session != null && session.prompt != null) showPrompt(session.prompt);
         }
         root.requestApplyInsets();
     }
