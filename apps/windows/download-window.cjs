@@ -59,12 +59,23 @@ function install({win,home,origin,play,isPlaying,owner}){
     (t,s,p)=>resolveSource(t,s,origin,p),()=>{
       if(!notify)notify=setTimeout(()=>{notify=null;send()},180);
     });
+  let catalogTimer,lastDone="";
+  const catalog=require("./catalog.cjs").createCatalog(root,origin,library,()=>{
+    if(!catalogTimer)catalogTimer=setTimeout(()=>{
+      catalogTimer=null;
+      catalog.snapshot();
+      if(panel&&!panel.isDestroyed())panel.webContents.send("dl:catalog");
+    },250);
+  });
   const state=()=>({mode:library.mode,metrics:library.transfer?.stats(),folder:library.folder,jobs:library.jobs.map(({id,target,state,error,percent,bytes,options,position,watched,cover,output,phase})=>({id,target,state,error,percent,bytes,options,position,watched,cover,output,phase}))});
-  function send(){if(panel&&!panel.isDestroyed()&&!panel.webContents.isLoading())panel.webContents.send("dl:state",state())}
+  function send(){
+    const done=library.jobs.filter(j=>j.state==="done").map(j=>j.id).join();
+    if(lastDone!==done){lastDone=done;catalog.snapshot()}
+    if(panel&&!panel.isDestroyed()&&!panel.webContents.isLoading())panel.webContents.send("dl:state",state())}
   function show(items=[]){
     selection=items;probe?.abort();menu=[];
     if(!panel||panel.isDestroyed()){
-      panel=new BrowserWindow({width:1080,height:770,minWidth:450,minHeight:430,title:"KitsuStream · Download",backgroundColor:"#15122e",autoHideMenuBar:true,icon:path.join(__dirname,"KitsuStream.ico"),webPreferences:{preload:path.join(__dirname,"library-preload.cjs"),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+      panel=new BrowserWindow({width:1250,height:820,minWidth:450,minHeight:430,title:"KitsuStream · Download",backgroundColor:"#15122e",autoHideMenuBar:true,icon:path.join(__dirname,"KitsuStream.ico"),webPreferences:{preload:path.join(__dirname,"library-preload.cjs"),contextIsolation:true,nodeIntegration:false,sandbox:true}});
       panel.webContents.on("will-navigate",e=>e.preventDefault());
       panel.webContents.setWindowOpenHandler(()=>({action:"deny"}));
       panel.on("closed",()=>{panel=null;probe?.abort()});
@@ -93,6 +104,7 @@ function install({win,home,origin,play,isPlaying,owner}){
   });
   ipcMain.handle("dl:manage",async(event,cmd,arg)=>{
     if(!panel||event.sender!==panel.webContents||event.senderFrame!==event.sender.mainFrame)throw Error("Accesso negato");
+    if(cmd==="catalog")return catalog.snapshot();
     if(cmd==="state")return state();
     if(cmd==="mode"){library.setMode(arg);return state()}
     if(cmd==="select"){
@@ -160,9 +172,10 @@ function install({win,home,origin,play,isPlaying,owner}){
     }
     return data;
   });
+  function available(j){try{return fs.statSync(library.file(j)).isFile()}catch{return false}}
   let activeContents;
   return {show,library,get active(){return active},
-    next(j){const t=j.target;return library.jobs.find(x=>x.state==="done"&&x.target.kind==="tv"&&x.target.tmdbId===t.tmdbId&&x.target.season===t.season&&x.target.episode===t.episode+1)},
+    next(j){const t=j.target;return library.jobs.find(x=>x.state==="done"&&x.target.kind==="tv"&&x.target.tmdbId===t.tmdbId&&x.target.season===t.season&&x.target.episode===t.episode+1&&available(x))},
     open(j,wc){
       active=j;activeContents=wc;
       const file=library.file(j);

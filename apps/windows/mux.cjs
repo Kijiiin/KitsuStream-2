@@ -11,14 +11,14 @@ function clean(value,limit=105){
   if(/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(s))s="_"+s;
   return s||"Senza titolo";
 }
-function destination(j,format) {
+function destination(j,format,create=true) {
   if(!["mkv","mp4"].includes(format))throw Error("Formato non valido");
   const t=j.target,series=t.kind==="tv",title=clean(t.title,Math.min(96,Math.max(20,Math.floor((220-j.folder.length)/2))));
   let dir=j.folder;
-  fs.mkdirSync(dir,{recursive:true});
+  if(create)fs.mkdirSync(dir,{recursive:true});
   for(const part of series?[title,"Stagione "+pad(t.season)]:[title]){
     dir=path.join(dir,part);
-    if(!fs.existsSync(dir))fs.mkdirSync(dir);
+    if(!fs.existsSync(dir)){if(create)fs.mkdirSync(dir);else continue}
     if(fs.lstatSync(dir).isSymbolicLink()||!fs.statSync(dir).isDirectory())throw Error("Cartella di destinazione non valida");
   }
   const label=series?"S"+pad(t.season)+"E"+pad(t.episode)+" - "+clean(t.name||"Episodio "+t.episode,Math.max(16,222-dir.length)):title;
@@ -26,7 +26,7 @@ function destination(j,format) {
 }
 function moviePath(j){
   if(!j.output||path.basename(j.output)!==j.output||!/\.(mp4|mkv)$/i.test(j.output))throw Error("Nome file non valido");
-  return path.join(destination(j,j.options.format).dir,j.output);
+  return path.join(destination(j,j.options.format,false).dir,j.output);
 }
 function run(args,signal,stdout=false){
   return new Promise((resolve,reject)=>{

@@ -13,3 +13,59 @@
 .metrics div:first-child b{color:#ff8a4c}
 .retry{order:6}
 @media(max-width:750px){.metrics{grid-template-columns:1fr 1fr}}
+
+[hidden]{display:none!important}
+header{position:sticky;top:0;z-index:5;gap:14px;background:#15122ef5;backdrop-filter:blur(12px);padding:16px 3%}
+header .brand{display:flex;align-items:center;letter-spacing:-.7px}header .brand span{color:#ff8a4c}
+header .views,.seasons{display:flex;flex-wrap:wrap;gap:4px;padding:4px;background:#211c45;border-radius:26px;margin:auto}
+header .views button,.seasons button{font-weight:500;min-height:38px;border:0;border-radius:24px;padding:0 15px;background:transparent;margin:0}
+header .views button.active{background:#f4f2ff;color:#15122e;font-weight:650}
+#back{margin:0}button:focus-visible,input:focus-visible{outline:2px solid #ffc2a1;outline-offset:3px}
+#browse,.inner,.episodeList{width:93%;max-width:1256px;margin:auto}
+#browse,.episodeList{padding:30px 0}
+#shelf h1{font-size:clamp(34px,4vw,52px);line-height:1.06;letter-spacing:-.03em}
+#totals{margin-bottom:0}
+.between,.playbox,.tags{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+#search{background:#211c45;border:1px solid #3d3675;font:inherit;color:#fff;border-radius:25px;padding:12px 18px;width:min(100%,260px)}
+#search::placeholder{color:#a9a3d1}
+#results{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:26px 20px;margin-top:28px}
+.empty{grid-column:1/-1}
+.tile{border:0;background:none;padding:0;text-align:left;min-width:0;align-self:start;font-weight:400}
+.tile b{display:block;font-size:16px;margin:12px 0 4px;line-height:1.3}
+.shelfPoster,.still{display:grid;place-items:center;overflow:hidden;position:relative;background:linear-gradient(145deg,#493875,#251e4b 52%,#6f3a4b)}
+.shelfPoster{aspect-ratio:2/3;width:100%;border-radius:18px;transition:transform .2s}
+.tile:hover .shelfPoster{transform:translateY(-4px)}
+.shelfPoster strong{font-size:21px;text-align:center;padding:15px;overflow-wrap:anywhere;max-width:100%}
+.shelfPoster img,.background img,.still img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.label{position:absolute;bottom:11px;left:10px;font-size:12px;padding:5px 10px;background:#100e26ed;border-radius:20px;font-weight:650}
+.watchbar{position:absolute;bottom:0;left:0;right:0;height:5px;background:#ffffff48}
+.watchbar i{display:block;height:100%;background:#ff8a4c}
+.hero{background:#211c45;position:relative;overflow:hidden}
+.background{position:absolute;inset:0;opacity:.15}
+.inner{position:relative;display:flex;gap:40px;padding:32px 0;align-items:flex-start}
+.large{flex:0 0 min(24vw,280px);border-radius:24px;box-shadow:0 24px 48px #0006}
+.copy{display:flex;flex-direction:column;gap:16px;flex:1;min-width:0;overflow-wrap:anywhere}
+#profile h1{font-size:clamp(38px,5vw,64px)}
+.backlink{background:none;border:none;padding:0;color:#d6d1f5;align-self:flex-start;text-align:left}
+.backlink:hover{color:#ff8a4c}
+.tags{justify-content:flex-start;gap:8px}
+.tags span{font-size:13px;border:1px solid #49416e;border-radius:22px;padding:6px 12px;color:#d6d1f5}
+.tags .ok{background:#1e3a33;color:#9fe3c1;border:0}
+.tags .rating{background:#3a2440;color:#ffc2a1;border:0}
+.copy em{color:#ffc2a1}
+.overview{font-size:16px;color:#ddd9fa;max-width:710px;margin:0}
+.playbox{background:#15122eb8;border:1px solid #ffffff25;border-radius:16px;padding:16px 20px}
+.playbox small,.ep small{display:block;margin-top:5px}
+#profile button.primary{border-radius:28px;padding:13px 20px}
+.seasons{margin:0}.seasons [aria-pressed=true]{background:#ff8a4c;color:#15122e;font-weight:650}
+.episodeList .between{margin-bottom:18px}
+.ep{margin:0;border-radius:0;border:0;border-bottom:1px solid #383265}
+.ep:first-of-type{border-radius:18px 18px 0 0}.ep:last-of-type{border-radius:0 0 18px 18px}.ep:only-of-type{border-radius:18px}
+.ep .still{width:120px;aspect-ratio:16/9;border-radius:10px}
+.ep .detail{min-width:160px}.ep .controls{gap:4px}.ep .plain{padding:9px;color:#d6d1f5}
+.synopsis{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin:5px 0 0}
+#message{width:92%;margin:12px auto}
+#shelf footer{width:93%;margin:12px auto 30px;color:#a9a3d1;font-size:12px}
+@media(max-width:900px){header .views{order:3;flex:1 0 100%;justify-content:center}#back{margin-left:auto}.inner{gap:22px}}
+@media(max-width:620px){.inner{display:block}.large{width:140px;margin:0 auto 20px}#results{grid-template-columns:repeat(2,minmax(0,1fr))}header .views button{font-size:13px;padding:0 8px}header{position:static}.ep .controls{margin:0}.ep{padding:14px;gap:12px}#search{width:100%}}
+

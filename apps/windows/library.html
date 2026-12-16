@@ -1,15 +1,25 @@
 <!doctype html>
 <html lang="it"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' file: data:">
 <title>KitsuStream · Download</title><link rel="stylesheet" href="library.css"></head>
-<body><header><img src="KitsuStream.ico" width="36" alt="">Kitsu<span>Stream</span><button id="back">Torna al catalogo</button></header>
-<main><div class="top"><h1>Download</h1><button id="folder">Cambia cartella</button></div>
+<body>
+<header><div class="brand"><img src="KitsuStream.ico" width="36" alt="">kitsu<span>stream</span></div>
+<div class="views"><button data-page="all">Scaricati</button><button data-page="movie">Film</button><button data-page="tv">Serie TV</button><button data-page="queue">Download</button></div>
+<button id="back">Torna al catalogo</button></header>
+<p id="message" role="status"></p>
+<section id="shelf">
+<div id="browse"><div class="between"><div><h1>Scaricati</h1><p id="totals"></p></div>
+<input id="search" type="search" placeholder="Cerca tra gli scaricati" aria-label="Cerca tra gli scaricati"></div>
+<div id="results"></div></div><div id="profile" hidden></div>
+<footer>Informazioni e immagini da TMDB quando disponibili. KitsuStream non è approvato né certificato da TMDB.</footer>
+</section>
+<main id="queue" hidden><div class="top"><h1>Download</h1><button id="folder">Cambia cartella</button></div>
 <p id="location"></p><div id="modes" role="group" aria-label="Modalità di download">
 <button data-mode="eco"><i></i><span>Risparmio banda<small>Fino a 1 MB/s</small></span></button>
 <button data-mode="auto"><i></i><span>Automatica<small>Si adatta alla connessione</small></span></button>
 <button data-mode="max"><i></i><span>Massima velocità<small>Usa la banda disponibile</small></span></button>
 </div><nav><button data-tab="all">Tutti</button><button data-tab="running">In corso</button><button data-tab="done">Scaricati</button></nav>
-<p id="message" role="status"></p><section id="items"></section>
+<section id="items"></section>
 <p>Per aggiungere un titolo, scegli Scarica nella scheda del film o della serie. Premi Ctrl + J per tornare qui.</p>
 </main><dialog><div class="top"><h2 id="heading"></h2><button id="close" aria-label="Chiudi">×</button></div><div id="body"></div><p id="warning" role="alert"></p></dialog>
 </body></html>

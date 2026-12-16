@@ -1,6 +1,6 @@
 {
   "name": "kitsustream",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "description": "KitsuStream per Windows",
   "author": "KitsuStream",
   "private": true,
@@ -42,7 +42,8 @@
       "offline-preload.cjs",
       "vendor/hls.min.js",
       "vendor/LICENSE",
-      "mux.cjs"
+      "mux.cjs",
+      "catalog.cjs"
     ],
     "win": {
       "target": [
