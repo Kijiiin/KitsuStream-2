@@ -1,6 +1,6 @@
 {
   "name": "kitsustream",
-  "version": "2.5.2",
+  "version": "2.6.0",
   "description": "KitsuStream per Windows",
   "author": "KitsuStream",
   "private": true,
@@ -41,7 +41,8 @@
       "offline.js",
       "offline-preload.cjs",
       "vendor/hls.min.js",
-      "vendor/LICENSE"
+      "vendor/LICENSE",
+      "mux.cjs"
     ],
     "win": {
       "target": [
@@ -57,9 +58,21 @@
       "createDesktopShortcut": false,
       "installerIcon": "KitsuStream.ico",
       "uninstallerIcon": "KitsuStream.ico"
-    }
+    },
+    "extraResources": [
+      {
+        "from": "node_modules/@seydx/node-av-ffmpeg-lgpl-win32-x64",
+        "to": "ffmpeg",
+        "filter": [
+          "ffmpeg.exe",
+          "LICENSE.md",
+          "licenses/**/*"
+        ]
+      }
+    ]
   },
   "devDependencies": {
+    "@seydx/node-av-ffmpeg-lgpl-win32-x64": "7.1.0",
     "electron": "45.6.1",
     "electron-builder": "26.18.0"
   }

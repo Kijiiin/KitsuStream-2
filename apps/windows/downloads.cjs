@@ -1,3 +1,4 @@
+const {convert,moviePath}=require("./mux.cjs");
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
@@ -152,7 +153,7 @@ class Library {
         return;
       }
       this.mode=modes.includes(data.mode)?data.mode:"auto";this.folder=data.folder;this.jobs=data.jobs;
-      for(const j of this.jobs) if(["running","queued"].includes(j.state)) j.state="paused";
+      for(const j of this.jobs){delete j.phase;if(["running","queued"].includes(j.state)) j.state="paused";}
     }
   }
   save(){
@@ -168,12 +169,26 @@ class Library {
     for(const t of targets){
       if(this.jobs.some(j=>key(j.target)===key(t)))continue;
       const id=randomUUID();
-      this.jobs.push({id,target:t,options,folder:this.folder,state:"queued",percent:0,bytes:0,position:0});
+      this.jobs.push({id,target:t,options:{...options,format:options.format==="mp4"?"mp4":"mkv"},folder:this.folder,state:"queued",percent:0,bytes:0,position:0});
     }
     this.save();this.pump();
   }
   dir(j){check(/^[0-9a-f-]{36}$/.test(j.id),"ID non valido");return path.join(j.folder,"Kitsu-"+j.id)}
+  file(j){return j.output?moviePath(j):path.join(this.dir(j),j.main)}
   remove(j){
+    if(j.output){
+      const file=this.file(j);
+      if(fs.existsSync(file)){
+        const stat=fs.lstatSync(file);
+        if(!stat.isFile()||stat.size!==j.bytes||Math.abs(stat.mtimeMs-j.modified)>2)
+          throw Error("File modificato fuori da KitsuStream. Originale conservato.");
+        fs.unlinkSync(file);
+      }
+    }
+    this.clearParts(j);
+    this.jobs=this.jobs.filter(x=>x!==j);
+  }
+  clearParts(j){
     const dir=this.dir(j);
     if(fs.existsSync(dir)){
       check(!fs.lstatSync(dir).isSymbolicLink(),"Cartella cambiata");
@@ -182,7 +197,6 @@ class Library {
       }
       if(!fs.readdirSync(dir).length)fs.rmdirSync(dir);
     }
-    this.jobs=this.jobs.filter(x=>x!==j);
   }
   async action(j,cmd){
     if(cmd==="resume"&&["paused","error"].includes(j.state)){j.state="queued";this.save();this.pump();return}
@@ -211,9 +225,19 @@ class Library {
     const timer=setInterval(()=>this.transfer.tick(),1000);
     this.running=this.download(j,signal).then(()=>{j.state="done";j.percent=100}).catch(e=>{
       j.state=signal.aborted?"paused":"error";j.error=signal.aborted?"":(e.code==="ENOSPC"?"Spazio insufficiente":e.message.replace(/https?:\S+/g,"").slice(0,120));
-    }).finally(()=>{clearInterval(timer);this.transfer=null;this.active=null;this.save();this.pump()});
+    }).finally(()=>{clearInterval(timer);delete j.phase;this.transfer=null;this.active=null;this.save();this.pump()});
+  }
+  async assemble(j,signal){
+    j.phase="mux";j.percent=99;this.save();
+    const result=await convert(j,this.dir(j),j.options.format,signal);
+    j.output=result.name;j.bytes=result.bytes;j.tracks=result.tracks;
+    j.modified=fs.statSync(result.file).mtimeMs;
+    j.state="done";j.percent=100;delete j.phase;delete j.readyToMux;
+    this.save();
+    try{this.clearParts(j)}catch{ /* The finished file is independent of the cache. */ }
   }
   async download(j,signal){
+    if(j.readyToMux)return this.assemble(j,signal);
     if (!j.cover && j.target.image) {
       try {
         const {net}=require("electron");
@@ -234,7 +258,7 @@ class Library {
       const dir=this.dir(j);
       const fingerprint=hash(JSON.stringify([manifests,keys.map(k=>k.digest),files.map(f=>[new URL(f.url).pathname,f.range])]));
       if(j.fingerprint && j.fingerprint!==fingerprint) {
-        const before=this.jobs;this.remove(j);this.jobs=before;
+        this.clearParts(j);
       }
       fs.mkdirSync(dir,{recursive:true});
       check(!fs.lstatSync(dir).isSymbolicLink(),"Cartella non valida");
@@ -247,6 +271,9 @@ class Library {
         if(fs.existsSync(dest))fs.unlinkSync(dest);
         fs.writeFileSync(dest,body,{flag:"wx"});
       }
+      j.options.format ||= "mkv";
+      j.readyToMux=true;
+      await this.assemble(j,signal);
     }finally{source.close?.()}
   }
 }

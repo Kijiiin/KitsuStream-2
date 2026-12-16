@@ -782,6 +782,7 @@ function openHome() {
   void loadPage(window, home, HOME, "Il sito di KitsuStream non Ã¨ raggiungibile. Controlla la connessione e riapri l'app.");
 }
 
+app.commandLine.appendSwitch("enable-blink-features","AudioVideoTracks");
 app.whenReady().then(() => {
   const canUsePermission = (permission) => permission === "fullscreen" || permission === "mediaKeySystem";
   session.defaultSession.setPermissionCheckHandler((_contents, permission) => canUsePermission(permission));

@@ -139,7 +139,7 @@ async function controlVideo({ index, duration, command, value }) {
       const subtitles = names(subs);
       if (!jwSubs && subtitles.length) subtitles.unshift("Disattivati");
       return {
-        audio: names(audio), subtitles,
+        audio: location.protocol==="file:" && window.localAudioNames?.length===audio.length ? window.localAudioNames : names(audio), subtitles,
         audioIndex: jwAudio ? jw.getCurrentAudioTrack() : audio.findIndex(t => t.enabled),
         subtitleIndex: jwSubs ? jw.getCurrentCaptions() : subs.findIndex(t => t.mode === "showing") + 1,
       };

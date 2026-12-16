@@ -1,3 +1,4 @@
+const {convert,run}=require("./mux.cjs");
 "use strict";
 const {BrowserWindow,WebContentsView,session,net,dialog,shell,ipcMain,app}=require("electron");
 const fs=require("node:fs"),path=require("node:path");
@@ -51,13 +52,14 @@ async function resolveSource(target,signal,home,partition='queue'){
   });
 }
 function install({win,home,origin,play,isPlaying,owner}){
+  let exporting;
   let panel,selection=[],menu=[],probe,active,notify;
   const root=app.getPath("userData");
   const library=new Library(root,path.join(app.getPath("videos"),"KitsuStream"),
     (t,s,p)=>resolveSource(t,s,origin,p),()=>{
       if(!notify)notify=setTimeout(()=>{notify=null;send()},180);
     });
-  const state=()=>({mode:library.mode,metrics:library.transfer?.stats(),folder:library.folder,jobs:library.jobs.map(({id,target,state,error,percent,bytes,options,position,watched,cover})=>({id,target,state,error,percent,bytes,options,position,watched,cover}))});
+  const state=()=>({mode:library.mode,metrics:library.transfer?.stats(),folder:library.folder,jobs:library.jobs.map(({id,target,state,error,percent,bytes,options,position,watched,cover,output,phase})=>({id,target,state,error,percent,bytes,options,position,watched,cover,output,phase}))});
   function send(){if(panel&&!panel.isDestroyed()&&!panel.webContents.isLoading())panel.webContents.send("dl:state",state())}
   function show(items=[]){
     selection=items;probe?.abort();menu=[];
@@ -113,8 +115,18 @@ function install({win,home,origin,play,isPlaying,owner}){
       const selected=k=>v[k].map(a=>a[0]).filter(id=>arg[k].includes(id));
       const audio=selected("audio");
       if(v.audio.length&&!audio.length)throw Error("Seleziona almeno una lingua");
-      library.add(selection.map(t=>({...t,owner:owner()})),{quality:v.quality,audio,subs:selected("subs")});
+      library.add(selection.map(t=>({...t,owner:owner()})),{format:arg.format==="mp4"?"mp4":"mkv",quality:v.quality,audio,subs:selected("subs")});
       selection=[];menu=[];return state();
+    }
+    if(cmd==="export"){
+      const j=library.jobs.find(x=>x.id===arg.id);
+      if(!j||j.output||j.state!=="done"||exporting)throw Error("Esportazione non disponibile");
+      exporting={job:j,controller:new AbortController()};
+      try{
+        const result=await convert(j,library.dir(j),arg.format,exporting.controller.signal);
+        shell.showItemInFolder(result.file);
+        return result.file;
+      }finally{exporting=null}
     }
     const j=library.jobs.find(x=>x.id===arg);
     if(!j)throw Error("Download non trovato");
@@ -122,16 +134,23 @@ function install({win,home,origin,play,isPlaying,owner}){
       show([j.target.following]);
       return;
     }
-    if(cmd==="reveal"){shell.showItemInFolder(library.dir(j));return}
+    if(cmd==="reveal"){shell.showItemInFolder(j.output?library.file(j):library.dir(j));return}
     if(cmd==="play"){
       if(isPlaying())throw Error("Chiudi prima il video in riproduzione");
-      if(j.state!=="done"||!fs.existsSync(path.join(library.dir(j),j.main)))throw Error("File non disponibile. Controlla la cartella di destinazione.");
+      if(j.state!=="done"||!fs.existsSync(library.file(j)))throw Error("File non disponibile. Controlla la cartella di destinazione.");
       panel.hide();win.show();win.focus();play(j);return;
     }
-    if(cmd==="remove"&&active===j)throw Error("Chiudi prima la riproduzione");
+    if(cmd==="remove"&&(active===j||exporting?.job===j))throw Error("Chiudi prima la riproduzione");
     await library.action(j,cmd);return state();
   });
-  win.on("closed",()=>{panel?.destroy();library.stopping=true;library.controller?.abort()});
+  win.on("closed",()=>{panel?.destroy();exporting?.controller.abort();library.stopping=true;library.controller?.abort()});
+  ipcMain.handle("dl:subtitles",async(event)=>{
+    if(!active?.output||event.sender!==activeContents||event.senderFrame!==event.sender.mainFrame)return [];
+    const file=library.file(active);
+    return Promise.all((active.tracks?.subs||[]).map(async(label,i)=>({
+      label,text:await run(["-protocol_whitelist","file","-i",file,"-map","0:s:"+i,"-f","webvtt","pipe:1"],null,true)
+    })));
+  });
   ipcMain.handle("dl:read",async(event,name)=>{
     if(!active||event.sender!==activeContents||event.senderFrame!==event.sender.mainFrame||!(/^(key\d+\.dat|s\d+\.bin|(index|video|AUDIO\d+|SUBTITLES\d+)\.m3u8)$/).test(name))throw Error("File non valido");
     const data=await fs.promises.readFile(path.join(library.dir(active),name));
@@ -146,8 +165,8 @@ function install({win,home,origin,play,isPlaying,owner}){
     next(j){const t=j.target;return library.jobs.find(x=>x.state==="done"&&x.target.kind==="tv"&&x.target.tmdbId===t.tmdbId&&x.target.season===t.season&&x.target.episode===t.episode+1)},
     open(j,wc){
       active=j;activeContents=wc;
-      const file=path.join(library.dir(j),j.main);
-      wc.loadFile(path.join(__dirname,"offline.html"),{query:{src:j.main==="video.mp4"?pathToFileURL(file).href:"index.m3u8"}}).catch(()=>{});
+      const file=library.file(j);
+      wc.loadFile(path.join(__dirname,"offline.html"),{query:{audio:JSON.stringify(j.tracks?.audio||[]),src:j.output||j.main==="video.mp4"?pathToFileURL(file).href:"index.m3u8"}}).catch(()=>{});
     },
     finish(restore){active=null;activeContents=null;if(restore&&panel&&!panel.isDestroyed()){panel.show();send()}},
     save(j,seconds){if(!j.watched){j.position=seconds;library.save()}},

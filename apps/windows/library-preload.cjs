@@ -37,6 +37,26 @@ window.addEventListener("DOMContentLoaded",()=>{
     card.append(grid);
     if(m.retry)card.append(element("small","Nuovo tentativo automatico tra "+m.retry+" s. I segmenti completati sono conservati.","accent retry"));
   }
+  function formatList(){
+    const list=element("select");list.id="format";list.setAttribute("aria-label","Formato video");
+    list.add(new Option("MKV · Matroska","mkv"));
+    list.add(new Option("MP4","mp4"));
+    return list;
+  }
+  function exportFile(j){
+    start("Esporta file video");
+    const format=formatList(),message=element("p","La copia originale resta nella libreria.");
+    const launch=button("Esporta",async()=>{
+      launch.disabled=true;
+      message.textContent="Preparazione del file…";
+      try{
+        const file=await invoke("export",{id:j.id,format:format.value});
+        message.textContent="Salvato in "+file;
+        launch.remove();
+      }finally{launch.disabled=false}
+    },"primary");
+    body.append(element("p",title(j.target)),format,message,launch);
+  }
   function render(state){
     for(const b of speedButtons)b.setAttribute("aria-pressed",String(b.dataset.mode===state.mode));
     current=state;$("location").textContent="Destinazione · "+state.folder;
@@ -53,10 +73,13 @@ window.addEventListener("DOMContentLoaded",()=>{
       if(!done){const bar=element("progress");bar.max=100;bar.value=j.percent;info.append(bar)}
       const status={done:j.watched?"✓ Visto · Offline":"✓ Disponibile offline",running:"In corso · "+j.percent+"%",paused:"In pausa · "+j.percent+"%",queued:"In coda",error:j.error||"Errore"};
       info.append(element("small",status[j.state]+" · "+j.options.quality+(j.state==="running"?"":" · "+mb(j.bytes)),done?"ok":""));
-      if(j.state==="running"&&state.metrics)metrics(card,j,state.metrics);
+      if(j.output)info.append(element("p",j.output));
+      if(j.phase==="mux")info.append(element("p","Creazione "+j.options.format.toUpperCase()+"…","accent"));
+      if(j.state==="running"&&!j.phase&&state.metrics)metrics(card,j,state.metrics);
       const act=(cmd)=>invoke(cmd,j.id).then(s=>{if(s)render(s)});
       if(done){
         buttons.append(button(j.position?"▷ Riprendi da "+Math.floor(j.position/60)+":"+String(j.position%60).padStart(2,"0"):"▷ Riproduci",()=>act("play")),button("Cartella",()=>act("reveal"),"plain"));
+        if(!j.output)buttons.append(button("Esporta",()=>exportFile(j)));
       }else if(j.state==="paused"||j.state==="error")buttons.append(button(j.state==="error"?"Riprova":"Riprendi",()=>act("resume")));
       else buttons.append(button("Pausa",()=>act("pause")));
       buttons.append(button(done?"Rimuovi":"Annulla",()=>{
@@ -92,7 +115,7 @@ window.addEventListener("DOMContentLoaded",()=>{
     if(!targets){modal.close();if(already)$("message").textContent="I titoli selezionati sono già in libreria.";return}
     const first=targets[0];start(targets.length>1?"Scarica stagione":"Scarica "+(first.kind==="tv"?"episodio":"film"));
     body.append(element("p",targets.length>1?first.title+" · "+targets.length+" episodi mancanti":title(first)));
-    const quality=element("select"),tracks=element("div");
+    const format=formatList(),quality=element("select"),tracks=element("div");
     for(const v of choices)quality.add(new Option(v.quality,v.quality));
     function fill(){
       tracks.replaceChildren();
@@ -109,10 +132,10 @@ window.addEventListener("DOMContentLoaded",()=>{
     }
     quality.onchange=fill;fill();
     const folder=element("p",current.folder);
-    body.append(element("h3","Qualità video"),quality,tracks,element("h3","Cartella di destinazione"),folder,button("Cambia cartella",async()=>{await chooseFolder();folder.textContent=current.folder}),
+    body.append(element("h3","Formato video"),format,element("h3","Qualità video"),quality,tracks,element("h3","Cartella di destinazione"),folder,button("Cambia cartella",async()=>{await chooseFolder();folder.textContent=current.folder}),
       button("Avvia download",async()=>{
         const selected=k=>Array.from(tracks.querySelectorAll("input:checked")).filter(x=>x.name===k).map(x=>x.value);
-        tab="all";render(await invoke("add",{quality:quality.value,audio:selected("audio"),subs:selected("subs")}));modal.close();
+        tab="all";render(await invoke("add",{format:format.value,quality:quality.value,audio:selected("audio"),subs:selected("subs")}));modal.close();
       },"primary"));
   }
   $("close").onclick=()=>modal.close();
