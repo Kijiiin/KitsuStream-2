@@ -20,7 +20,7 @@
     selected = video;
     KitsuMedia.postMessage(JSON.stringify({
       frame, seconds: video.currentTime, duration: video.duration,
-      started: video.played.length > 0, paused: video.paused, justPaused: video.paused && !previousPause,
+      ended: video.ended, started: video.played.length > 0, paused: video.paused, justPaused: video.paused && !previousPause,
       playing: !video.paused && !video.ended && (video.played.length > 0 || video.readyState >= 2),
       width: video.videoWidth, height: video.videoHeight,
     }));

@@ -21,7 +21,48 @@ final class CinemaControls extends FrameLayout {
     }
     static final int ACCENT=0xffe5ccff, INK=0xff27163a, PANEL=0xff20192d;
     private final FrameLayout chrome;
-    private Button fullscreenButton;
+    private Button fullscreenButton, auto;
+    private boolean series;
+    void series(boolean enabled){
+        series=enabled;
+        auto.setVisibility(series?VISIBLE:GONE);
+        updateSwitch();
+    }
+    boolean autoEnabled(){
+        return series && getContext().getSharedPreferences("cinema",0).getBoolean("autoNext",false);
+    }
+    private void updateSwitch(){
+        boolean on=autoEnabled();
+        auto.setContentDescription("AutoNext "+(on?"attivo":"disattivato"));
+        auto.setCompoundDrawablesWithIntrinsicBounds(null,null,new Icon(true,on),null);
+    }
+    private final class Icon extends android.graphics.drawable.Drawable {
+        final boolean toggle,on;
+        Icon(boolean toggle,boolean on){this.toggle=toggle;this.on=on;}
+        public int getIntrinsicWidth(){return dp(toggle?30:22);}
+        public int getIntrinsicHeight(){return dp(22);}
+        public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
+        public void setAlpha(int a){}
+        public void setColorFilter(android.graphics.ColorFilter f){}
+        public void draw(android.graphics.Canvas c){
+            android.graphics.Paint p=new android.graphics.Paint(1);
+            c.save();c.translate(getBounds().left,getBounds().top);
+            c.scale(getResources().getDisplayMetrics().density,getResources().getDisplayMetrics().density);
+            p.setColor(ACCENT);
+            if(toggle){
+                if(!on)p.setColor(0xff71687e);
+                c.drawRoundRect(0,2,30,20,9,9,p);
+                p.setColor(on?INK:0xffffffff);
+                c.drawCircle(on?21:9,11,6,p);
+            }else{
+                p.setStyle(android.graphics.Paint.Style.STROKE);p.setStrokeWidth(1.8f);
+                p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                c.drawRoundRect(1,3,21,19,3,3,p);
+                c.drawLines(new float[]{5,11,7,11,11,11,17,11,5,15,11,15,15,15,17,15},p);
+            }
+            c.restore();
+        }
+    }
     Button watched,next;
     private final Button play;
     private final TextView elapsed,total;
@@ -74,7 +115,31 @@ final class CinemaControls extends FrameLayout {
             }
         });
         LinearLayout buttons=row();buttons.setGravity(Gravity.END);foot.addView(buttons);
-        buttons.addView(button("Audio e sottotitoli","Audio e sottotitoli",actions::tracks,false),-2,dp(44));
+        auto=button("AutoNext","AutoNext",()->{
+            getContext().getSharedPreferences("cinema",0).edit().putBoolean("autoNext",!autoEnabled()).apply();
+            updateSwitch();
+        },false);
+        series(false);
+        Button audio=button("Audio e sottotitoli","Audio e sottotitoli",actions::tracks,false);
+        audio.setCompoundDrawablesWithIntrinsicBounds(new Icon(false,false),null,null,null);
+        for(Button b:new Button[]{auto,audio}){
+            b.setSingleLine();b.setTypeface(Typeface.DEFAULT_BOLD);
+            b.setCompoundDrawablePadding(dp(5));
+            b.setAutoSizeTextTypeUniformWithConfiguration(9,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+            ((GradientDrawable)b.getBackground()).setStroke(dp(1),0x1fe5ccff);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(44));
+            lp.setMarginEnd(dp(5));buttons.addView(b,lp);
+        }
+        buttons.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            int available=r-l-dp(60);
+            if(available<=0)return;
+            int width=Math.min(dp(128),available*42/100);
+            if(auto.getLayoutParams().width!=width){
+                auto.getLayoutParams().width=width;
+                audio.getLayoutParams().width=Math.min(dp(192),available-width);
+                buttons.post(buttons::requestLayout);
+            }
+        });
         if(fullscreen!=null){
             fullscreenButton=button("⛶","Schermo intero",fullscreen,false);
             buttons.addView(fullscreenButton,dp(48),dp(44));

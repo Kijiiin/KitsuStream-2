@@ -59,6 +59,7 @@ public final class OfflinePlayerActivity extends Activity {
         int season=target==null?getIntent().getIntExtra("season",-1):target.optInt("season",-1);
         int ep=target==null?getIntent().getIntExtra("episode",-1):target.optInt("episode",-1);
         if(season<0 || ep<1)return;
+        cinema.series(true);
         String series=target==null?getIntent().getStringExtra("series"):target.optString("title");
         int id=target==null?0:target.optInt("tmdbId");
         new Thread(()->{
@@ -75,13 +76,14 @@ public final class OfflinePlayerActivity extends Activity {
                         if(isDestroyed() || isFinishing())return;
                         following=item;cinema.next.setText("Prossimo episodio · S"+item.season+" E"+item.episode);
                         cinema.next.setVisibility(View.VISIBLE);
+                        if(player!=null && player.getPlaybackState()==Player.STATE_ENDED && cinema.autoEnabled())openFollowing();
                     });break;
                 }
             }
         },"KitsuNextDownload").start();
     }
     private void openFollowing(){
-        if(following==null)return;
+        if(following==null || isFinishing())return;
         if(!LocalDownloads.available(getContentResolver(),following.uri)){
             following=null;cinema.next.setVisibility(View.GONE);
             Toast.makeText(this,"Il file non è più disponibile",Toast.LENGTH_SHORT).show();return;
@@ -93,6 +95,7 @@ public final class OfflinePlayerActivity extends Activity {
                 next.putExtra("target",data.toString());
             }catch(org.json.JSONException ignored){}
         }
+        if(!storeWatched())return;
         startActivity(next);finish();
     }
     private void refreshWatched(){
@@ -105,13 +108,24 @@ public final class OfflinePlayerActivity extends Activity {
         picker=new AlertDialog.Builder(this).setTitle("Segnare come visto?")
                 .setMessage(sync?"La visione si sincronizzerà con il tuo account quando aprirai KitsuStream online.":"La visione verrà salvata su questo telefono.")
                 .setNegativeButton("Annulla",null).setPositiveButton("Segna come visto",(dialog,which)->{
-                    android.content.SharedPreferences.Editor edit=watched().edit().putBoolean(watchedKey,true);
-                    if(sync){
-                        String request=UUID.randomUUID().toString();
-                        edit.putString("queue:"+request,PlaybackData.object("requestId",request,"owner",owner,"target",target).toString());
-                    }
-                    edit.apply();clearPoint();refreshWatched();
+                    storeWatched();
                 }).show();
+    }
+    private boolean storeWatched(){
+        if(!watched().getBoolean(watchedKey,false)){
+            android.content.SharedPreferences.Editor edit=watched().edit().putBoolean(watchedKey,true);
+            if(target!=null && !owner.isEmpty() && owner.equals(watched().getString("owner",""))){
+                String request=UUID.randomUUID().toString();
+                edit.putString("queue:"+request,PlaybackData.object("requestId",request,"owner",owner,"target",target).toString());
+            }
+            if(!edit.commit()){
+                Toast.makeText(this,"Salvataggio non riuscito",Toast.LENGTH_LONG).show();
+                return false;
+            }
+        }
+        clearPoint();refreshWatched();
+        return true;
+
     }
     private boolean expanded;
     private LinearLayout layout,actionBar;
@@ -146,7 +160,7 @@ public final class OfflinePlayerActivity extends Activity {
     private String chosenAudio, chosenText;
     private boolean restoreChoices;
     private final Map<Integer,List<String>> names=new HashMap<>();
-    private AlertDialog picker;
+    private android.app.Dialog picker;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -178,13 +192,10 @@ public final class OfflinePlayerActivity extends Activity {
             public void toggle(){if(player!=null){if(player.getPlayWhenReady())player.pause();else{if(player.getPlaybackState()==Player.STATE_ENDED){suppressCheckpoint=false;player.seekTo(0);}player.play();}}}
             public void seek(double seconds){if(player!=null)player.seekTo((long)(seconds*1000));}
             public void tracks(){
-                String[] choices={"Audio","Sottotitoli"};
-                picker=new AlertDialog.Builder(OfflinePlayerActivity.this).setTitle("Audio e sottotitoli")
-                    .setItems(choices,(dialog,i)->{
-                        int type=i==0?C.TRACK_TYPE_AUDIO:C.TRACK_TYPE_TEXT;
-                        if(options(type).isEmpty())Toast.makeText(OfflinePlayerActivity.this,"Nessuna traccia nel file",Toast.LENGTH_SHORT).show();
-                        else choose(type);
-                    }).setNegativeButton("Chiudi",null).show();
+                AudioPanel panel=new AudioPanel(OfflinePlayerActivity.this);
+                choose(panel,C.TRACK_TYPE_AUDIO);
+                choose(panel,C.TRACK_TYPE_TEXT);
+                picker=panel.show();
             }
         },null,()->fullscreen(!expanded));
         root.addView(cinema,new FrameLayout.LayoutParams(-1,-1));
@@ -229,7 +240,10 @@ public final class OfflinePlayerActivity extends Activity {
                 if(!active)savePoint();
             }
             @Override public void onPlaybackStateChanged(int state){
-                if(state==Player.STATE_ENDED){clearPoint();}
+                if(state==Player.STATE_ENDED){
+                    clearPoint();
+                    if(cinema.autoEnabled() && following!=null)openFollowing();
+                }
             }
             @Override public void onTracksChanged(Tracks tracks){
 
@@ -282,7 +296,7 @@ public final class OfflinePlayerActivity extends Activity {
         if(type==C.TRACK_TYPE_TEXT && key.isEmpty()){apply(type,null);return;}
         for(Choice choice:options(type))if(choice.key.equals(key)){apply(type,choice);break;}
     }
-    private void choose(int type){
+    private void choose(AudioPanel panel,int type){
         List<Choice> entries=options(type);
         if(entries.isEmpty())return;
         boolean text=type==C.TRACK_TYPE_TEXT;
@@ -292,15 +306,12 @@ public final class OfflinePlayerActivity extends Activity {
             if(option.group.isTrackSelected(option.index))checked=labels.size();
             labels.add(option.label);
         }
-        picker=new AlertDialog.Builder(this).setTitle(text?"Sottotitoli":"Audio")
-                .setSingleChoiceItems(labels.toArray(new String[0]),checked,(dialog,which)->{
-                    if(player!=null){
-                        Choice selected=text && which==0?null:entries.get(which-(text?1:0));
-                        apply(type,selected);
-                        if(text)chosenText=selected==null?"":selected.key;else chosenAudio=selected.key;
-                    }
-                    dialog.dismiss();
-                }).setNegativeButton("Chiudi",null).show();
+        panel.add(text?"Sottotitoli":"Audio",labels.toArray(new String[0]),checked,which->{
+            if(player==null)return;
+            Choice selected=text && which==0?null:entries.get(which-(text?1:0));
+            apply(type,selected);
+            if(text)chosenText=selected==null?"":selected.key;else chosenAudio=selected.key;
+        });
     }
     @Override protected void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out);

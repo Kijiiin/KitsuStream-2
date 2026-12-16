@@ -86,6 +86,7 @@ public final class MainActivity extends Activity {
         String markStatus;
         Next next;
         boolean completed;
+        boolean advanceAfterSave, ended;
 
         Session(WebView player, Tracking tracking, long startAt) {
             this.player = player;
@@ -381,6 +382,7 @@ public final class MainActivity extends Activity {
                     public void seek(double s){cinemaCommand(current,"position",s);}
                     public void tracks(){cinemaCommand(current,"tracks",0);}
                 },null,()->expandCinema(current,!current.expanded));
+        current.cinema.series(tracking!=null && tracking.isEpisode());
         current.stage.addView(current.cinema,fill());
         current.cinema.setVisibility(View.GONE);
         current.restoreCinema=new android.widget.Button(this);
@@ -400,6 +402,7 @@ public final class MainActivity extends Activity {
                 ui.post(() -> {
                     if (session != current || result == null || current.next != null) return;
                     current.next = result;
+                    if(current.ended && current.cinema.autoEnabled()){ advance(); return; }
                     refreshControls();
                 });
             });
@@ -567,21 +570,20 @@ public final class MainActivity extends Activity {
     }
     private void streamTracks(Session c,JSONObject data){
         JSONArray audio=data.optJSONArray("audio"),subs=data.optJSONArray("subs");
-        java.util.ArrayList<String> items=new java.util.ArrayList<>();
-        java.util.ArrayList<Runnable> actions=new java.util.ArrayList<>();
-        if(audio!=null && audio.length()>0){items.add("Audio");actions.add(()->trackChoices(c,"audio",audio,data.optInt("audioIndex",-1)));}
-        if(subs!=null && subs.length()>0){items.add("Sottotitoli");actions.add(()->trackChoices(c,"subs",subs,data.optInt("subIndex",-1)));}
-        items.add("Comandi del player originale");actions.add(()->{expandCinema(c,false);c.providerMode=true;cinemaCommand(c,"controls",1);
-            c.cinema.setVisibility(View.GONE);c.restoreCinema.setVisibility(View.VISIBLE);});
-        new android.app.AlertDialog.Builder(this).setTitle("Audio e sottotitoli").setItems(items.toArray(new String[0]),
-            (dialog,index)->actions.get(index).run()).setNegativeButton("Chiudi",null).show();
+        AudioPanel panel=new AudioPanel(this);
+        if(audio!=null)panel.add("Audio",labels(audio),data.optInt("audioIndex",-1),i->cinemaCommand(c,"audio",i));
+        if(subs!=null)panel.add("Sottotitoli",labels(subs),data.optInt("subIndex",-1),i->cinemaCommand(c,"subs",i));
+        panel.original(()->{
+            if(c!=session)return;
+            expandCinema(c,false);c.providerMode=true;cinemaCommand(c,"controls",1);
+            c.cinema.setVisibility(View.GONE);c.restoreCinema.setVisibility(View.VISIBLE);
+        });
+        panel.show();
     }
-    private void trackChoices(Session c,String kind,JSONArray entries,int checked){
-        String[] labels=new String[entries.length()];
-        for(int i=0;i<labels.length;i++)labels[i]=entries.optString(i);
-        new android.app.AlertDialog.Builder(this).setTitle(kind.equals("audio")?"Audio":"Sottotitoli")
-            .setSingleChoiceItems(labels,checked,(dialog,i)->{cinemaCommand(c,kind,i);dialog.dismiss();})
-            .setNegativeButton("Chiudi",null).show();
+    private static String[] labels(JSONArray list){
+        String[] result=new String[list.length()];
+        for(int i=0;i<result.length;i++)result[i]=list.optString(i);
+        return result;
     }
     private void sample(Session current, String message, JavaScriptReplyProxy reply) {
         if (message == null || message.length() > 12000) return;
@@ -631,6 +633,13 @@ public final class MainActivity extends Activity {
             }
             if (!current.resumeReady || !sample.optBoolean("started")) return;
             current.position = (long) seconds;
+            boolean ended=sample.optBoolean("ended");
+            boolean edge=ended && !current.ended;
+            current.ended=ended;
+            if(edge && current.cinema.autoEnabled() && current.next!=null){
+                advance();
+                return;
+            }
             if (sample.optBoolean("justPaused") || time - current.lastWrite >= 15000) save(current);
         } catch (Exception ignored) { }
     }
@@ -696,6 +705,13 @@ public final class MainActivity extends Activity {
         if (!canFinish(current) || !id.equals(current.requestId)) return;
         current.requestId = null;
         current.completed = result.optBoolean("ok");
+        boolean advance=current.advanceAfterSave;
+        current.advanceAfterSave=false;
+        if(current.completed)outbox.completed(current.tracking);
+        else if(advance){
+            save(current);
+            Toast.makeText(this,"Salvataggio non riuscito. Riprova con Prossimo episodio.",Toast.LENGTH_LONG).show();
+        }
         current.markStatus = current.completed ? null : "Riprova il salvataggio";
         if (current.completed && current.tracking.isEpisode()) {
             JSONObject next = result.optJSONObject("next");
@@ -707,10 +723,20 @@ public final class MainActivity extends Activity {
             }
         }
         refreshControls();
+        if(advance && current.completed)advance();
     }
 
     private void advance() {
-        if (session == null || session.next == null || session.requestId != null) return;
+        if (session == null || session.next == null) return;
+        if (!session.completed) {
+            if (!canFinish(session) || homeChannel==null) {
+                Toast.makeText(this,"Accedi e verifica la connessione per salvare la visione.",Toast.LENGTH_LONG).show();
+                return;
+            }
+            session.advanceAfterSave=true;
+            if(session.requestId==null)confirm();
+            return;
+        }
         Next next = session.next;
         closePlayer();
         openPlayer(next.url, next.tracking, 0, true);
