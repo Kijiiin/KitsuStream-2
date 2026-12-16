@@ -151,8 +151,8 @@ function openHome() {
     autoNext = JSON.parse(fs.readFileSync(autoNextFile, "utf8")) === true;
   } catch { /* First launch or missing preference. */ }
 
-  function tryAutoNext() {
-    if (!autoNext || !completion?.pendingNext || !completion.next ||
+  function tryNext() {
+    if (!completion?.pendingNext || (completion.pendingNext === "auto" && !autoNext) || !completion.next ||
         completion.requestId || closingPlayer || closingWindow ||
         !allowedCompletion()) return;
     // Use the same completion transaction as the manual watched button.
@@ -377,7 +377,7 @@ function openHome() {
       actions.setVisible(false);
       return;
     }
-    tryAutoNext();
+    tryNext();
     if (closingPlayer) return;
     const next = completion.next;
     layoutPlayer();
@@ -453,7 +453,7 @@ function openHome() {
         if (!completion?.next || !allowedCompletion() ||
             typeof value !== "boolean") return;
         autoNext = value;
-        if (!autoNext) completion.pendingNext = false;
+        if (!autoNext && completion.pendingNext === "auto") completion.pendingNext = false;
         try {
           fs.writeFileSync(autoNextFile, JSON.stringify(autoNext));
         } catch { /* Keep the choice for this session. */ }
@@ -556,6 +556,12 @@ function openHome() {
       home.send("playback:finish-request", { requestId, ...completion.tracking });
     }
     if (action === "/next" && completion.next) {
+      // A manual jump must survive playback updates and changes to AutoNext.
+      if (!completion.saved) {
+        completion.pendingNext = "manual";
+        tryNext();
+        return;
+      }
       const next = completion.next;
       void closePlayer(false).then(() => {
         if (!window.isDestroyed() && !closingWindow) next.local ? playLocal(next.local) : showPlayer(next.url, undefined, next.tracking);
@@ -650,11 +656,11 @@ function openHome() {
         if (player !== videoView || closingPlayer || !autoNext ||
             completion?.tracking.target.kind !== "tv" ||
             !allowedCompletion()) return;
-        completion.pendingNext = true;
-        tryAutoNext();
+        if (!completion.pendingNext) completion.pendingNext = "auto";
+        tryNext();
       },
       onVideo: (state) => {
-        if (player === videoView && completion && state && state.seconds < state.duration - 0.5) {
+        if (player === videoView && completion?.pendingNext === "auto" && state && state.seconds < state.duration - 0.5) {
           completion.pendingNext = false;
         }
         if (player !== videoView || closingPlayer) return;
