@@ -50,15 +50,25 @@
             <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path id="waves" d="M16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14"/><path id="silent" d="m16 10 5 5m0-5-5 5"/></svg>
           </button>
           <input type="range" id="volume" min="0" max="1" step="0.01" value="1" aria-label="Volume">
-          <button id="autoNext" role="switch" aria-checked="false" hidden
-                  title="Avvia automaticamente il prossimo episodio">AutoNext <i aria-hidden="true"></i></button>
-          <button id="languages" aria-expanded="false" aria-controls="sheet" aria-label="Audio e sottotitoli" title="Audio e sottotitoli">
-            <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M6 12h2m4 0h6M6 16h6m4 0h2"/></svg>
-            <span>Audio e sottotitoli</span>
-          </button>
-          <button id="fullscreen" aria-label="Schermo intero">
-            <svg viewBox="0 0 24 24"><path id="expand" d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/><path id="shrink" d="M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5"/></svg>
-          </button>
+          <div class="player-options">
+            <button id="autoFullscreen" role="switch" aria-checked="false" aria-label="AutoFullscreen"
+                    title="Avvia ogni video a schermo intero">
+              <svg viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5"/><path d="M10 9l5 3-5 3z" fill="currentColor"/></svg>
+              <span>AutoFullscreen</span><i aria-hidden="true"></i>
+            </button>
+            <button id="autoNext" role="switch" aria-checked="false" aria-label="AutoNext" hidden
+                    title="Avvia automaticamente il prossimo episodio">
+              <svg viewBox="0 0 24 24"><path d="M6 5l10 7-10 7z" fill="currentColor"/><path d="M19 5v14"/></svg>
+              <span>AutoNext</span><i aria-hidden="true"></i>
+            </button>
+            <button id="languages" aria-expanded="false" aria-controls="sheet" aria-label="Audio e sottotitoli" title="Audio e sottotitoli">
+              <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M6 12h2m4 0h6M6 16h6m4 0h2"/></svg>
+              <span>Audio e sottotitoli</span>
+            </button>
+            <button id="fullscreen" aria-label="Schermo intero">
+              <svg viewBox="0 0 24 24"><path id="expand" d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/><path id="shrink" d="M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5"/></svg>
+            </button>
+          </div>
         </div>
       </footer>
       <section id="jumpPanel" role="dialog" aria-labelledby="jumpTitle" aria-describedby="jumpHint" tabindex="-1" hidden>

@@ -270,7 +270,8 @@ function trackPlayback(contents, { startAt, tracking, save, onNearEnd, onVideo, 
     if (onVideo) {
       if (current.cinema !== cinemaEnabled) void sendVideoCommand(current, "cinema", cinemaEnabled);
       const { duration, seconds, paused, volume, muted, playbackRate } = current;
-      onVideo({ duration, seconds, paused, volume, muted, playbackRate });
+      onVideo({ duration, seconds, paused, volume, muted, playbackRate,
+        playing: current.started && !paused && !current.ended });
     }
 
     // The embed can reopen at its own previous timestamp, even for a different
@@ -316,6 +317,9 @@ function trackPlayback(contents, { startAt, tracking, save, onNearEnd, onVideo, 
   }
 
   if (tracking || positive(startAt) || onVideo) timer = setInterval(tick, 1000);
+  // Sample on actual media start as well as polling. The probe still filters
+  // out audio-only frames, hidden clips and short previews.
+  if (onVideo) contents.on("media-started-playing", tick);
   return {
     setCinema(enabled) {
       if (cinemaEnabled === enabled) return;
@@ -333,6 +337,7 @@ function trackPlayback(contents, { startAt, tracking, save, onNearEnd, onVideo, 
     suspendSaving(suspended) { savingSuspended = suspended; },
     async finish() {
       clearInterval(timer);
+      if (onVideo) contents.removeListener("media-started-playing", tick);
       if (timer) await tick();
       record();
     },

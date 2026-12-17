@@ -178,6 +178,7 @@ function openHome() {
   let playback = null;
   let closingPlayer = null;
   const autoNextFile = path.join(app.getPath("userData"), "auto-next.json");
+  const autoFullscreenFile = path.join(app.getPath("userData"), "auto-fullscreen.json");
   const jumpKeyFile = path.join(app.getPath("userData"), "skip-85-key.json");
   const validJumpKey = value => typeof value === "string" && /^(?:[A-Z0-9])?$/.test(value) && !["K", "M", "F"].includes(value);
   let jumpKey = "S";
@@ -189,6 +190,24 @@ function openHome() {
   try {
     autoNext = JSON.parse(fs.readFileSync(autoNextFile, "utf8")) === true;
   } catch { /* First launch or missing preference. */ }
+  let autoFullscreen = false;
+  try {
+    autoFullscreen = JSON.parse(fs.readFileSync(autoFullscreenFile, "utf8")) === true;
+  } catch { /* First launch or missing preference. */ }
+
+  // Consume the request once per video. Esc, pause/resume and track changes
+  // must never force the user back into fullscreen for the same video.
+  function applyAutoFullscreen() {
+    if (!cinema?.fullscreenPending || !cinema.state?.playing || cinema.original ||
+        closingPlayer || closingWindow || window.isDestroyed()) return;
+    cinema.fullscreenPending = false;
+    if (!isVideoFullscreen && !window.isFullScreen() && !window.isMinimized()) window.setFullScreen(true);
+  }
+
+  function manualFullscreen(enabled) {
+    if (cinema) cinema.fullscreenPending = false;
+    window.setFullScreen(enabled);
+  }
 
   function tryNext() {
     if (!completion?.pendingNext || (completion.pendingNext === "auto" && !autoNext) || !completion.next ||
@@ -465,13 +484,14 @@ function openHome() {
     }
     if (!visible) return;
     view.webContents.send("cinema:state", {
-      ...state, fullscreen: window.isFullScreen(), original,
+      ...state, fullscreen: window.isFullScreen(), autoFullscreen, original,
     });
     if (changed && !original) view.webContents.focus();
   }
 
   function useOriginalControls(original) {
     cinema.original = original;
+    if (original) cinema.fullscreenPending = false;
     cinema.controlsVisible = false;
     if (original && window.isFullScreen()) window.setFullScreen(false);
     layoutPlayer();
@@ -502,6 +522,17 @@ function openHome() {
         contents.send("cinema:jump-key", jumpKey, persisted);
         return;
       }
+      if (command === "auto-fullscreen") {
+        if (typeof value !== "boolean") return;
+        autoFullscreen = value;
+        try {
+          fs.writeFileSync(autoFullscreenFile, JSON.stringify(value));
+        } catch { /* Keep the choice for this session. */ }
+        cinema.fullscreenPending = value && !window.isFullScreen();
+        applyAutoFullscreen();
+        syncCinema();
+        return;
+      }
       if (command === "auto-next") {
         if (!completion?.next || !allowedCompletion() ||
             typeof value !== "boolean") return;
@@ -523,7 +554,7 @@ function openHome() {
       }
       if (command === "original") return useOriginalControls(value === true);
       if (command === "fullscreen") {
-        window.setFullScreen(!window.isFullScreen());
+        manualFullscreen(!window.isFullScreen());
         return;
       }
       if (!["toggle", "skip", "seek", "mute", "volume", "tracks", "audio", "subtitles"].includes(command)) return;
@@ -639,8 +670,16 @@ function openHome() {
         return;
       }
       const next = completion.next;
-      void closePlayer(false).then(() => {
-        if (!window.isDestroyed() && !closingWindow) next.tracking?.anime ? anime.launch(next) : next.local ? playLocal(next.local) : showPlayer(next.url, undefined, next.tracking);
+      // Avoid flashing the desktop between episodes. Keep the original window
+      // state so Back still returns to the layout used before the first episode.
+      const keepFullscreen = autoFullscreen && window.isFullScreen() && !isVideoFullscreen;
+      const startedFullscreen = cinema.startedFullscreen;
+      void closePlayer(false, keepFullscreen).then(() => {
+        if (window.isDestroyed() || closingWindow) return;
+        if (next.tracking?.anime) anime.launch(next);
+        else if (next.local) playLocal(next.local);
+        else showPlayer(next.url, undefined, next.tracking);
+        if (keepFullscreen && cinema) cinema.startedFullscreen = startedFullscreen;
       });
     }
   }
@@ -660,7 +699,7 @@ function openHome() {
     }
   }
 
-  function closePlayer(restoreFocus = true, switchingAudio = false) {
+  function closePlayer(restoreFocus = true, keepFullscreen = false) {
     if (!player) return Promise.resolve();
     if (!closingPlayer) {
       closingPlayer = playback.finish().finally(() => {
@@ -668,7 +707,7 @@ function openHome() {
         if (completion?.local) downloads.finish(restoreFocus && !closingWindow);
         completion = null;
         isVideoFullscreen = false;
-        if (!switchingAudio && cinema && !cinema.startedFullscreen && window.isFullScreen() && !closingWindow) window.setFullScreen(false);
+        if (!keepFullscreen && cinema && !cinema.startedFullscreen && window.isFullScreen() && !closingWindow) window.setFullScreen(false);
         for (const view of [actions, backButton, cinema?.view, player].filter(Boolean)) {
           window.contentView.removeChildView(view);
           if (!view.webContents.isDestroyed()) view.webContents.close();
@@ -710,12 +749,12 @@ function openHome() {
     }
     if (input.key === "F11") {
       event.preventDefault();
-      if (!input.isAutoRepeat) window.setFullScreen(!window.isFullScreen());
+      if (!input.isAutoRepeat) manualFullscreen(!window.isFullScreen());
     }
     if (input.key === "Escape" && player && !isVideoFullscreen && window.isFullScreen() &&
         !cinema?.view.webContents.isFocused()) {
       event.preventDefault();
-      window.setFullScreen(false);
+      manualFullscreen(false);
     }
   }
 
@@ -736,6 +775,7 @@ function openHome() {
     backButton = controlView;
     watchToolbar(backButton);
     cinema = createCinema(tracking?.target);
+    cinema.fullscreenPending = autoFullscreen && !tracking?.restore && !cinema.startedFullscreen;
     if(tracking?.restore)cinema.startedFullscreen=tracking.restore.startedFullscreen;
     completion = tracking ? {
       local, tracking, pendingNext: false, requestId: null, error: false, waiting: false, saved: Boolean(local?.watched || tracking.anime && tracking.watched), next: null,
@@ -762,6 +802,7 @@ function openHome() {
           if(state.paused!==Boolean(restore?.paused))void playback.command("toggle").catch(()=>{});
         }
         cinema.state = state;
+        applyAutoFullscreen();
         syncCinema();
       },
       save: (identity, seconds) => {

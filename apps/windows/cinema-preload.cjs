@@ -95,6 +95,7 @@ window.addEventListener("DOMContentLoaded", () => {
     stage.hidden = state.original;
     if (state.original) return;
     stage.classList.toggle("fullscreen", state.fullscreen);
+    autoFullscreen.setAttribute("aria-checked", String(state.autoFullscreen === true));
     stage.classList.toggle("playing", !state.paused);
     describe("play", state.paused ? "Riproduci" : "Pausa", "Spazio");
     describe("fullscreen", state.fullscreen ? "Esci da schermo intero" : "Schermo intero", "F");
@@ -112,6 +113,8 @@ window.addEventListener("DOMContentLoaded", () => {
   const mark = byId("mark");
   const next = byId("next");
   const autoNext = byId("autoNext");
+  const autoFullscreen = byId("autoFullscreen");
+  autoFullscreen.onclick = () => send("auto-fullscreen", autoFullscreen.getAttribute("aria-checked") !== "true");
   autoNext.onclick = () => send("auto-next", autoNext.getAttribute("aria-checked") !== "true");
   mark.onclick = () => send("mark");
   next.onclick = () => send("next");
