@@ -148,7 +148,7 @@ public final class MainActivity extends Activity {
                         (view, message, origin, mainFrame, reply) -> {
                             if (view == home && mainFrame && isHome(origin)) handleHome(message.getData(), reply);
                         });
-                WebViewCompat.addDocumentStartJavaScript(home, asset("kitsu-bridge.js")+"\n"+asset("remote-engine.js")+"\n"+asset("tv-layout.js"), Collections.singleton(HOME));
+                WebViewCompat.addDocumentStartJavaScript(home, catalogScripts(true), Collections.singleton(HOME));
             } catch (IOException error) {
                 bridgesAvailable = false;
             }
@@ -219,6 +219,11 @@ public final class MainActivity extends Activity {
         return view;
     }
 
+    private String catalogScripts(boolean withBridge) throws IOException {
+        return asset("catalog-compat.js") + "\n" + (withBridge ? asset("kitsu-bridge.js") + "\n" : "")
+                + asset("remote-engine.js") + "\n" + asset("tv-layout.js");
+    }
+
     private void allowOnlyHttps(WebView view, boolean isSite, PlayerNavigation playerNavigation) {
         view.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView source, WebResourceRequest request) {
@@ -249,7 +254,7 @@ public final class MainActivity extends Activity {
             @Override public void onPageCommitVisible(WebView active, String url) {
                 if (playerNavigation != null) playerNavigation.commit(url);
                 if (active == home && !bridgesAvailable && isHome(Uri.parse(url))) {
-                    try { active.evaluateJavascript(asset("remote-engine.js")+"\n"+asset("tv-layout.js"),null); }
+                    try { active.evaluateJavascript(catalogScripts(false),null); }
                     catch(IOException ignored){}
                 }
             }

@@ -1,4 +1,8 @@
-# KitsuStream per Android TV 1.3.0
+# KitsuStream per Android TV 1.3.1
+
+La 1.3.1 corregge il caricamento di AnimeUnity su WebView prive di `AbortSignal.any` o `AbortSignal.timeout`. Mantiene la pagina e i filtri di ricerca anche sulle versioni più vecchie di `URLSearchParams`. La correzione è inclusa nell’APK e non richiede un nuovo deploy del sito.
+
+Per verificare la compatibilità del catalogo, eseguire `node --test app/src/test/js/catalog-compat.test.cjs` con Node 22 o successivo dalla cartella `apps/android-tv`.
 
 Il pacchetto `app.kitsustream.tv` usa il catalogo principale con navigazione per telecomando, player a schermo intero e libreria dei download. L'interfaccia TV è contenuta nell'APK. Al primo avvio dopo la versione 1.2.1 può essere necessario accedere di nuovo perché cambia il dominio del catalogo. Utilizzare Android 8 o successivo e Android System WebView aggiornato.
 
