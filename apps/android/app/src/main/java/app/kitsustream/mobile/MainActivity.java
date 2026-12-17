@@ -74,6 +74,9 @@ public final class MainActivity extends Activity {
         boolean providerMode,expanded;
         android.widget.Button restoreCinema;
         FrameLayout stage;
+        final String token=UUID.randomUUID().toString();
+        AnimeEpisode anime, animeNext;
+        android.app.Dialog audio;
         final PipPlayback pip = new PipPlayback();
         boolean resumeReady;
         String frame;
@@ -271,6 +274,32 @@ public final class MainActivity extends Activity {
             homeChannel = reply;
             Object value = null;
             switch (request.getString("method")) {
+                case "animePlay":
+                    if (session != null) throw new IllegalStateException();
+                    AnimeEpisode anime = new AnimeEpisode(args.getJSONObject(0),completionOwner);
+                    playAnime(anime,anime.data.optLong("resume",0));
+                    break;
+                case "animeNext":
+                    if(session!=null && session.anime!=null && session.token.equals(args.optString(0))){
+                        AnimeEpisode candidate=new AnimeEpisode(args.getJSONObject(1),completionOwner);
+                        if(session.anime.precedes(candidate)){
+                            session.animeNext=candidate;
+                            refreshControls();
+                            if(session.ended&&session.cinema.autoEnabled())advance();
+                        }
+                    }
+                    break;
+                case "animeSaved":
+                    if(session!=null && session.anime!=null && args.getString(0).equals(session.requestId)){
+                        session.requestId=null;
+                        session.completed=args.optBoolean(1);
+                        boolean advance=session.advanceAfterSave;
+                        session.advanceAfterSave=false;
+                        session.markStatus=session.completed?null:"Riprova il salvataggio";
+                        refreshControls();
+                        if(advance && session.completed)advance();
+                    }
+                    break;
                 case "openDownloads":
                     openDownloads();
                     break;
@@ -328,7 +357,15 @@ public final class MainActivity extends Activity {
         catch (RuntimeException ignored) { }
     }
 
+    private void playAnime(AnimeEpisode anime,long start){
+        openPlayer(anime.url(),null,Math.max(0,start),true,anime);
+    }
+
     private void openPlayer(String url, Tracking tracking, long startAt, boolean playbackLink) {
+        openPlayer(url,tracking,startAt,playbackLink,null);
+    }
+
+    private void openPlayer(String url, Tracking tracking, long startAt, boolean playbackLink,AnimeEpisode anime) {
         if (session != null || !https(url)) return;
         WebView player = newWebView();
         // Route new-window requests to WebChromeClient, whose default denies them.
@@ -337,6 +374,8 @@ public final class MainActivity extends Activity {
         player.getSettings().setMediaPlaybackRequiresUserGesture(false);
         Session current = new Session(player, tracking, startAt);
         session = current;
+        current.anime=anime;
+        if(anime!=null)current.completed=anime.data.optBoolean("watched");
         allowOnlyHttps(player, false, playbackLink ? new PlayerNavigation(url) : null);
         player.setWebChromeClient(new WebChromeClient() {
             @Override public void onShowCustomView(View view, CustomViewCallback callback) {
@@ -375,14 +414,17 @@ public final class MainActivity extends Activity {
         current.stage=new FrameLayout(this);
         playerPanel.addView(current.stage,new LinearLayout.LayoutParams(-1,0,1));
         current.stage.addView(player,fill());
-        current.cinema=new CinemaControls(this,tracking==null?"":tracking.target.optString("title"),
-                tracking!=null && tracking.isEpisode()?"Stagione "+tracking.season+" · Episodio "+tracking.episode:"",
+        boolean series=anime!=null?anime.series():tracking!=null && tracking.isEpisode();
+        String title=anime!=null?anime.data.optString("title"):tracking==null?"":tracking.target.optString("title");
+        String subtitle=series?(anime!=null?"Episodio "+anime.data.optString("n"):
+                "Stagione "+tracking.season+" · Episodio "+tracking.episode):"";
+        current.cinema=new CinemaControls(this,title,subtitle,
                 new CinemaControls.Actions(){
                     public void toggle(){cinemaCommand(current,"toggle",0);}
                     public void seek(double s){cinemaCommand(current,"position",s);}
                     public void tracks(){cinemaCommand(current,"tracks",0);}
                 },null,()->expandCinema(current,!current.expanded));
-        current.cinema.series(tracking!=null && tracking.isEpisode());
+        current.cinema.series(series);
         current.stage.addView(current.cinema,fill());
         current.cinema.setVisibility(View.GONE);
         current.restoreCinema=new android.widget.Button(this);
@@ -391,11 +433,13 @@ public final class MainActivity extends Activity {
             current.cinema.setVisibility(View.VISIBLE);current.cinema.showControls(true);});
         controls.toolbar.addView(current.restoreCinema);current.restoreCinema.setVisibility(View.GONE);
         root.addView(playerPanel, fill());
+        if(isInPictureInPictureMode())setPipChromeHidden(true);
         player.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
             if (session == current) updatePictureInPictureParams();
         });
         updatePictureInPictureParams();
         refreshControls();
+        if(anime!=null && series)emit("animePrepare",object("token",current.token,"item",anime.data));
         if (tracking != null && tracking.isEpisode()) {
             network.execute(() -> {
                 Next result = EpisodeService.next(tracking);
@@ -407,6 +451,18 @@ public final class MainActivity extends Activity {
                 });
             });
         }
+        if(tracking!=null && series)network.execute(()->{
+            try{
+                JSONArray eps=EpisodeService.fetch(HOME+"/api/tmdb/tv/"+tracking.id+"/season/"+tracking.season).getJSONArray("episodes");
+                for(int i=0;i<eps.length();i++){
+                    JSONObject ep=eps.getJSONObject(i);
+                    if(ep.optInt("episode_number")!=tracking.episode)continue;
+                    String name=ep.optString("name","");
+                    if(!name.isEmpty())ui.post(()->{if(session==current)current.cinema.episodeTitle(title+"   ·   S"+tracking.season+" E"+tracking.episode,name);});
+                    break;
+                }
+            }catch(Exception ignored){}
+        });
         player.loadUrl(url);
     }
 
@@ -495,8 +551,8 @@ public final class MainActivity extends Activity {
     private void confirmDownload(){
         if(sheet.tree!=null || Build.VERSION.SDK_INT>=29){startPreparedDownload(sheet.tree);return;}
         android.content.Intent pick=new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
-            .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("video/mp4")
-            .putExtra(android.content.Intent.EXTRA_TITLE, downloadTitle+".mp4");
+            .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType(sheet.mime())
+            .putExtra(android.content.Intent.EXTRA_TITLE, downloadTitle+"."+sheet.format);
         try {startActivityForResult(pick,786);}
         catch(RuntimeException e){Toast.makeText(this,"Selettore file non disponibile",Toast.LENGTH_LONG).show();}
     }
@@ -523,7 +579,11 @@ public final class MainActivity extends Activity {
         super.onActivityResult(code,result,data);
         if(code==786 && result==RESULT_OK && sheet!=null && data!=null && data.getData()!=null){
             int flags=data.getFlags() & (android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            try {getContentResolver().takePersistableUriPermission(data.getData(),flags);}
+            try {
+                if((flags & android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)!=0)
+                    getContentResolver().takePersistableUriPermission(data.getData(),android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                else getContentResolver().takePersistableUriPermission(data.getData(),android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            }
             catch(SecurityException ignored){}
             startPreparedDownload(data.getData());return;
         }
@@ -531,14 +591,14 @@ public final class MainActivity extends Activity {
         try{
             int flags=data.getFlags() & (android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
             if((flags & android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)==0)throw new SecurityException();
-            getContentResolver().takePersistableUriPermission(data.getData(),flags);
+            getContentResolver().takePersistableUriPermission(data.getData(),android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
             sheet.setTree(data.getData());
         }catch(SecurityException e){Toast.makeText(this,"Cartella non scrivibile",Toast.LENGTH_LONG).show();}
     }
     private void startPreparedDownload(Uri destination) {
         try {
             DownloadService.start(this, preparing.playlist, preparing.agent, preparing.headers, downloadTitle, downloadKey, destination,
-                    new java.util.ArrayList<>(sheet.selectedAudio),new java.util.ArrayList<>(sheet.selectedSubs));
+                    new java.util.ArrayList<>(sheet.selectedAudio),new java.util.ArrayList<>(sheet.selectedSubs),sheet.format,sheet.height);
         } catch (RuntimeException error) {
             endPreparation("Impossibile avviare il download.");
             return;
@@ -562,23 +622,49 @@ public final class MainActivity extends Activity {
         downloadReply = null;
     }
     private void expandCinema(Session c,boolean expand){
-        c.expanded=expand;controls.toolbar.setVisibility(expand?View.GONE:View.VISIBLE);setFullscreen(expand);
+        if(session!=c)return;
+        c.expanded=expand;c.cinema.fullscreenLabel(expand);
+        controls.toolbar.setVisibility(expand||pipChromeHidden?View.GONE:View.VISIBLE);
+        setFullscreen(expand);
     }
     private void cinemaCommand(Session c,String command,double value){
-
-        if(c==session && c.mediaChannel!=null)c.mediaChannel.postMessage(object("cinema",command,"value",value).toString());
+        if(c==session && c.mediaChannel!=null){
+            try{c.mediaChannel.postMessage(object("cinema",command,"value",value).toString());}
+            catch(RuntimeException disconnected){c.mediaChannel=null;c.cinema.setVisibility(View.GONE);}
+        }
     }
     private void streamTracks(Session c,JSONObject data){
+        if(c.audio!=null&&c.audio.isShowing())return;
         JSONArray audio=data.optJSONArray("audio"),subs=data.optJSONArray("subs");
         AudioPanel panel=new AudioPanel(this);
-        if(audio!=null)panel.add("Audio",labels(audio),data.optInt("audioIndex",-1),i->cinemaCommand(c,"audio",i));
-        if(subs!=null)panel.add("Sottotitoli",labels(subs),data.optInt("subIndex",-1),i->cinemaCommand(c,"subs",i));
+        if(c.anime!=null){
+            AnimeEpisode episode=c.anime;
+            panel.add("Versione",episode.labels(),episode.index,i->{
+                if(session!=c || i==episode.index)return;
+                try{
+                    AnimeEpisode other=episode.variant(i);
+                    if(c.audio!=null)c.audio.dismiss();
+                    long position=c.resumeReady?c.position:c.startAt;
+                    other.data.put("watched",c.completed);
+                    boolean expanded=c.expanded;
+                    closePlayer();playAnime(other,position);
+                    if(expanded&&session!=null)expandCinema(session,true);
+                }catch(Exception ignored){Toast.makeText(this,"Versione non disponibile",Toast.LENGTH_SHORT).show();}
+            });
+            if(!"ita".equals(episode.lang())&&(subs==null||subs.length()<2))panel.notice("Sottotitoli italiani inclusi nel video");
+        }else if(audio!=null)panel.add("Audio",labels(audio),data.optInt("audioIndex",-1),i->cinemaCommand(c,"audio",i));
+        if(subs!=null&&subs.length()>1){
+            String[] names=labels(subs);
+            if("Off".equalsIgnoreCase(names[0]))names[0]="Disattivati";
+            panel.add("Sottotitoli",names,data.optInt("subIndex",-1),i->cinemaCommand(c,"subs",i));
+        }
         panel.original(()->{
             if(c!=session)return;
             expandCinema(c,false);c.providerMode=true;cinemaCommand(c,"controls",1);
             c.cinema.setVisibility(View.GONE);c.restoreCinema.setVisibility(View.VISIBLE);
         });
-        panel.show();
+        c.audio=panel.show();
+        c.audio.setOnDismissListener(d->{if(session==c)c.cinema.showControls(true);});
     }
     private static String[] labels(JSONArray list){
         String[] result=new String[list.length()];
@@ -601,7 +687,7 @@ public final class MainActivity extends Activity {
                 return;
             }
             if (sample.optBoolean("inactive")) {
-                if(frame.equals(current.frame)){current.mediaChannel=null;current.cinema.setVisibility(View.GONE);}
+                if(frame.equals(current.frame)){current.mediaChannel=null;current.player.setKeepScreenOn(false);current.cinema.setVisibility(View.GONE);}
                 if (current.pip.clear(frame)) updatePictureInPictureParams();
                 return;
             }
@@ -612,7 +698,7 @@ public final class MainActivity extends Activity {
             long time = SystemClock.elapsedRealtime();
             if (current.pip.update(frame, duration, sample.optBoolean("playing"),
                     sample.optInt("width"), sample.optInt("height"), time)) updatePictureInPictureParams();
-            double minimum = current.tracking != null && current.tracking.isEpisode() ? 90 : 300;
+            double minimum=current.anime!=null?1:current.tracking!=null&&current.tracking.isEpisode()?90:300;
             if (duration < minimum) return;
             if (current.frame != null && !current.frame.equals(frame) && time - current.lastSeen < 2500 &&
                     duration <= current.duration) return;
@@ -623,10 +709,11 @@ public final class MainActivity extends Activity {
                 current.cinema.setVisibility(View.VISIBLE);
                 current.cinema.update(seconds,duration,!sample.optBoolean("paused"));
             }
+            current.player.setKeepScreenOn(sample.optBoolean("playing"));
             current.duration = duration;
             current.lastSeen = time;
             if (!current.resumeReady) {
-                if (seconds >= current.startAt - 2 && duration > current.startAt) current.resumeReady = true;
+                if (seconds >= current.startAt - 2 || duration <= current.startAt+1) current.resumeReady = true;
                 else if (seconds <= 12 && duration > current.startAt + 1) {
                     reply.postMessage(object("seek", current.startAt).toString());
                 }
@@ -636,7 +723,7 @@ public final class MainActivity extends Activity {
             boolean ended=sample.optBoolean("ended");
             boolean edge=ended && !current.ended;
             current.ended=ended;
-            if(edge && current.cinema.autoEnabled() && current.next!=null){
+            if(edge && current.cinema.autoEnabled() && (current.next!=null || current.animeNext!=null)){
                 advance();
                 return;
             }
@@ -645,6 +732,13 @@ public final class MainActivity extends Activity {
     }
 
     private void save(Session current) {
+        if(current.anime!=null){
+            if(current.position>0 && current.position!=current.lastSaved && !current.completed && current.requestId==null){
+                emit("animeProgress",object("item",current.anime.data,"seconds",current.position));
+                current.lastSaved=current.position;current.lastWrite=SystemClock.elapsedRealtime();
+            }
+            return;
+        }
         if (current.tracking == null || current.position < 1 || current.position == current.lastSaved ||
                 current.completed || current.requestId != null) return;
         if (outbox.save(current.tracking, current.position)) {
@@ -655,13 +749,15 @@ public final class MainActivity extends Activity {
     }
 
     private boolean canFinish(Session current) {
+        if(current!=null && current.anime!=null)return java.util.Objects.equals(current.anime.owner,completionOwner);
         return current != null && current.tracking != null && current.tracking.owner.equals(completionOwner);
     }
 
     private void refreshControls() {
-        if (session != null && controls != null) {
-            controls.update(canFinish(session), session.completed, session.requestId != null, session.markStatus, session.next);
-        }
+        if(session==null||controls==null)return;
+        String next=session.animeNext!=null?"Episodio "+session.animeNext.data.optString("n"):
+                session.next==null?null:session.next.label();
+        controls.update(canFinish(session),session.completed,session.requestId!=null,session.markStatus,next);
     }
 
     private void confirm() {
@@ -671,10 +767,13 @@ public final class MainActivity extends Activity {
         String id = current.requestId;
         current.markStatus = "Salvataggio…";
         refreshControls();
-        emit("finish", object("requestId", id, "owner", current.tracking.owner, "target", current.tracking.target));
+        if(current.anime!=null)emit("animeProgress",object("item",current.anime.data,"requestId",id,"seconds",0));
+        else emit("finish", object("requestId", id, "owner", current.tracking.owner, "target", current.tracking.target));
         ui.postDelayed(() -> {
             if (session == current && id.equals(current.requestId)) {
-                current.markStatus = "In attesa…";
+                current.requestId=null;
+                current.advanceAfterSave=false;
+                current.markStatus="Riprova il salvataggio";
                 refreshControls();
             }
         }, 15000);
@@ -702,7 +801,7 @@ public final class MainActivity extends Activity {
     }
     private void finishResult(String id, JSONObject result) {
         Session current = session;
-        if (!canFinish(current) || !id.equals(current.requestId)) return;
+        if (!canFinish(current) || current.anime!=null || !id.equals(current.requestId)) return;
         current.requestId = null;
         current.completed = result.optBoolean("ok");
         boolean advance=current.advanceAfterSave;
@@ -727,7 +826,7 @@ public final class MainActivity extends Activity {
     }
 
     private void advance() {
-        if (session == null || session.next == null) return;
+        if (session == null || (session.next == null && session.animeNext==null)) return;
         if (!session.completed) {
             if (!canFinish(session) || homeChannel==null) {
                 Toast.makeText(this,"Accedi e verifica la connessione per salvare la visione.",Toast.LENGTH_LONG).show();
@@ -737,15 +836,25 @@ public final class MainActivity extends Activity {
             if(session.requestId==null)confirm();
             return;
         }
+        boolean expanded=session.expanded;
+        if(session.animeNext!=null){
+            AnimeEpisode next=session.animeNext;
+            if(!java.util.Objects.equals(next.owner,completionOwner))return;
+            closePlayer();playAnime(next,next.data.optLong("resume"));
+            if(expanded&&session!=null)expandCinema(session,true);
+            return;
+        }
         Next next = session.next;
         closePlayer();
         openPlayer(next.url, next.tracking, 0, true);
+        if(expanded&&session!=null)expandCinema(session,true);
     }
 
     private void closePlayer() {
         Session current = session;
         if (current == null) return;
         save(current);
+        if(current.audio!=null)current.audio.dismiss();
         exitFullscreen();
         root.removeView(playerPanel);
         current.stage.removeView(current.player);
@@ -873,6 +982,7 @@ public final class MainActivity extends Activity {
         DownloadService.onChange=downloadChanged;
         downloadChanged.run();
         if (session != null) session.player.onResume();
+        flushOffline();
     }
 
     @Override protected void onResume() {

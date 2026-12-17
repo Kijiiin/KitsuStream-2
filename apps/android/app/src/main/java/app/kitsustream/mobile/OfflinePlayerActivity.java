@@ -17,6 +17,7 @@ import com.arthenica.ffmpegkit.*;
 import org.json.*;
 import java.util.*;
 
+@androidx.annotation.OptIn(markerClass=androidx.media3.common.util.UnstableApi.class)
 public final class OfflinePlayerActivity extends Activity {
     private JSONObject target;
     private String owner, watchedKey, resumeIdentity, resumeUri;
@@ -45,6 +46,8 @@ public final class OfflinePlayerActivity extends Activity {
     private void setupActions(Uri file){
         try{
             target=new JSONObject(getIntent().getStringExtra("target"));
+            if("tv".equals(target.optString("kind")))cinema.episodeTitle(target.optString("title"),
+                    "Stagione "+target.optInt("season")+" · Episodio "+target.optInt("episode"));
             if(!target.has("poster"))target.put("poster",JSONObject.NULL);
         }catch(Exception ignored){}
         owner=watched().getString("owner","");
@@ -188,7 +191,11 @@ public final class OfflinePlayerActivity extends Activity {
         surface.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);
         root.addView(surface,new FrameLayout.LayoutParams(-1,-1));
         surface.setUseController(false);
-        cinema=new CinemaControls(this,getIntent().getStringExtra("title"),"",new CinemaControls.Actions(){
+        String series=getIntent().getStringExtra("series");
+        int number=getIntent().getIntExtra("episode",0);
+        String label=getIntent().getStringExtra("title");
+        String detail=number>0?"Stagione "+getIntent().getIntExtra("season",1)+" · Episodio "+number:"";
+        cinema=new CinemaControls(this,number>0&&series!=null?series:label,detail,new CinemaControls.Actions(){
             public void toggle(){if(player!=null){if(player.getPlayWhenReady())player.pause();else{if(player.getPlaybackState()==Player.STATE_ENDED){suppressCheckpoint=false;player.seekTo(0);}player.play();}}}
             public void seek(double seconds){if(player!=null)player.seekTo((long)(seconds*1000));}
             public void tracks(){
@@ -203,15 +210,15 @@ public final class OfflinePlayerActivity extends Activity {
         if(state==null)position=resume.read(resumeIdentity,resumeUri);
         else suppressCheckpoint=state.getBoolean("suppressCheckpoint");
         fullscreen(state!=null && state.getBoolean("expanded"));
-        new Thread(()->readNames(file),"KitsuTrackNames").start();
+        if(!BuildConfig.MOBILE_COMPAT)new Thread(()->readNames(file),"KitsuTrackNames").start();
     }
 
-    // MP4 handler names preserve labels such as English [CC] and Chinese (Traditional).
+    // Track names preserve labels such as English [CC] and Chinese (Traditional).
     private void readNames(Uri file){
         try{
             String input=FFmpegKitConfig.getSafParameterForRead(this,file);
             FFprobeSession result=FFprobeKit.executeWithArguments(new String[]{"-v","error","-show_entries",
-                    "stream=codec_type:stream_tags=handler_name","-of","json",input});
+                    "stream=codec_type:stream_tags=handler_name,title","-of","json",input});
             JSONArray streams=new JSONObject(result.getOutput()).getJSONArray("streams");
             Map<Integer,List<String>> labels=new HashMap<>();
             for(int i=0;i<streams.length();i++){
@@ -220,7 +227,7 @@ public final class OfflinePlayerActivity extends Activity {
                 int kind="audio".equals(type)?C.TRACK_TYPE_AUDIO:C.TRACK_TYPE_TEXT;
                 if(!"audio".equals(type) && !"subtitle".equals(type))continue;
                 JSONObject tags=stream.optJSONObject("tags");
-                labels.computeIfAbsent(kind,k->new ArrayList<>()).add(tags==null?"":tags.optString("handler_name"));
+                labels.computeIfAbsent(kind,k->new ArrayList<>()).add(tags==null?"":tags.optString("title",tags.optString("handler_name")));
             }
             runOnUiThread(()->{if(!isDestroyed())names.putAll(labels);});
         }catch(Exception ignored){/* Language codes are available directly from the player. */}
@@ -256,11 +263,11 @@ public final class OfflinePlayerActivity extends Activity {
             }
             @Override public void onPlayerError(PlaybackException error){
                 new AlertDialog.Builder(OfflinePlayerActivity.this).setTitle("Riproduzione offline")
-                    .setMessage("Impossibile leggere questo MP4. Controlla che il file sia ancora disponibile.")
+                    .setMessage("Impossibile leggere questo video. Controlla che il file sia ancora disponibile.")
                     .setPositiveButton("Torna alla scheda",(d,w)->finish()).show();
             }
         });
-        player.setMediaItem(new MediaItem.Builder().setUri(getIntent().getData()).setMimeType(MimeTypes.VIDEO_MP4).build());
+        player.setMediaItem(new MediaItem.Builder().setUri(getIntent().getData()).build());
         player.seekTo(position);player.setPlayWhenReady(playing);player.prepare();timer.post(refresh);
     }
     private static final class Choice{

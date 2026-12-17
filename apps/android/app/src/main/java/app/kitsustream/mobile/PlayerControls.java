@@ -44,16 +44,7 @@ final class PlayerControls {
         toolbar.addView(row, rowSize);
     }
 
-    Button addDownload(Runnable action) {
-        Button download = button("Scarica MP4", false, action);
-        download.setEnabled(false);
-        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(-1, dp(44));
-        size.topMargin = dp(6);
-        toolbar.addView(download, size);
-        return download;
-    }
-
-    void update(boolean canFinish, boolean saved, boolean waiting, String status, PlaybackData.Next following) {
+    void update(boolean canFinish, boolean saved, boolean waiting, String status, String following) {
         LinearLayout row = (LinearLayout) mark.getParent();
         row.setVisibility(canFinish || following != null ? View.VISIBLE : View.GONE);
         mark.setVisibility(canFinish ? View.VISIBLE : View.GONE);
@@ -62,8 +53,8 @@ final class PlayerControls {
         next.setVisibility(following == null ? View.GONE : View.VISIBLE);
         next.setEnabled(!waiting);
         if (following != null) {
-            next.setText("Prossimo episodio ›\n" + following.label());
-            next.setContentDescription("Prossimo episodio, " + following.label());
+            next.setText("Prossimo episodio ›\n" + following);
+            next.setContentDescription("Prossimo episodio, " + following);
         }
     }
 

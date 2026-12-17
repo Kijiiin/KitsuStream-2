@@ -65,7 +65,7 @@ final class LocalDownloads {
         long until=prefs(c).getLong("legacyUntil",0);
         String base=title.replaceAll("[^\\p{L}\\p{N} ._-]","_").trim();
         if(movie && base.length()>120)base=base.substring(0,120);
-        Pattern filename=Pattern.compile("^"+Pattern.quote(base)+(movie?"":" S(\\d+)E(\\d+)")+"(?: \\(\\d+\\))?\\.mp4$",Pattern.CASE_INSENSITIVE|Pattern.UNICODE_CASE);
+        Pattern filename=Pattern.compile("^"+Pattern.quote(base)+(movie?"":" S(\\d+)E(\\d+)")+"(?: \\(\\d+\\))?\\.(?:mp4|mkv)$",Pattern.CASE_INSENSITIVE|Pattern.UNICODE_CASE);
         if(!base.isEmpty()){
             if(Build.VERSION.SDK_INT>=29){
                 Uri downloads=MediaStore.Downloads.EXTERNAL_CONTENT_URI;

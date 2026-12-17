@@ -61,6 +61,9 @@ final class AudioPanel {
         });
         box.addView(field,-1,dp(46));
     }
+    void notice(String value){
+        TextView t=text(value,14);t.setPadding(0,dp(9),0,dp(4));t.setTextColor(CinemaControls.ACCENT);box.addView(t);
+    }
     void original(Runnable action){
         TextView link=text("Comandi del player originale",14);
         link.setTextColor(CinemaControls.ACCENT);link.setGravity(Gravity.CENTER);
@@ -73,9 +76,9 @@ final class AudioPanel {
         w.setGravity(Gravity.END|Gravity.BOTTOM);
         View root=host.getWindow().getDecorView();
         WindowManager.LayoutParams p=w.getAttributes();
-        p.x=dp(12);p.y=Math.min(dp(98),root.getHeight()/5);p.dimAmount=.15f;
+        p.x=dp(12);p.y=root.getHeight()<dp(480)?dp(8):dp(80);p.dimAmount=.15f;
         w.setAttributes(p);
-        w.setLayout(Math.min(dp(335),root.getWidth()-dp(24)),-2);
+        w.setLayout(Math.min(dp(380),root.getWidth()-dp(24)),-2);
         dialog.show();return dialog;
     }
 }

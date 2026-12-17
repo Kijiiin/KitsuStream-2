@@ -23,11 +23,15 @@ final class DownloadSheet {
     private final Runnable changeFolder;
     private static final int PAPER=0xff201a2a, INK=0xfff9f2ff, SOFT=0xffd5c2e5;
     Uri tree;
+    String format="mkv";
+    int height;
+    String mime(){return "mkv".equals(format)?"video/x-matroska":"video/mp4";}
 
     DownloadSheet(Activity host, TrackMenu menu, String title, boolean episode, Runnable choose, Runnable submit, Runnable cancel) {
         this.host=host;
         changeFolder=choose;
         audio=menu.labels(true); subs=menu.labels(false);
+        if(BuildConfig.MOBILE_COMPAT)subs.clear();
         selectedAudio=new LinkedHashSet<>(audio.keySet());
         selectedSubs=new LinkedHashSet<>(subs.keySet());
         tree=remembered(host);
@@ -46,6 +50,31 @@ final class DownloadSheet {
         Button close=button("×",cancel);
         close.setContentDescription("Chiudi");heading.addView(close,new LinearLayout.LayoutParams(dp(48),dp(48)));
         body.addView(heading);body.addView(label(title,16));
+        format=BuildConfig.MOBILE_COMPAT?"mp4":host.getSharedPreferences("download-folder",0).getString("container","mkv");
+        section("Formato e qualità");
+        Button container=button("",()->{});
+        container.setText(format.toUpperCase(Locale.ROOT)+"   ·   Cambia formato");
+        container.setOnClickListener(v->new AlertDialog.Builder(host).setTitle("Formato video")
+                .setSingleChoiceItems(new String[]{"MKV","MP4"},"mkv".equals(format)?0:1,(d,i)->{
+                    format=i==0?"mkv":"mp4";
+                    container.setText(format.toUpperCase(Locale.ROOT)+"   ·   Cambia formato");
+                    host.getSharedPreferences("download-folder",0).edit().putString("container",format).apply();d.dismiss();
+                }).show());
+        if(BuildConfig.MOBILE_COMPAT)body.addView(label("MP4 · Versione compatibile",16));
+        else body.addView(container);
+        if(!menu.heights.isEmpty()){
+            List<Integer> levels=new ArrayList<>(menu.heights.keySet());
+            String[] options=new String[levels.size()];
+            for(int i=0;i<options.length;i++)options[i]=levels.get(i)+"p";
+            height=levels.get(0);
+            Button quality=button(options[0]+"   ·   Qualità",()->{});
+            quality.setEnabled(levels.size()>1);
+            quality.setOnClickListener(v->new AlertDialog.Builder(host).setTitle("Qualità video")
+                    .setSingleChoiceItems(options,levels.indexOf(height),(d,i)->{
+                        height=levels.get(i);quality.setText(options[i]+"   ·   Qualità");d.dismiss();
+                    }).show());
+            body.addView(quality);
+        }
         section("Audio");
         confirm=button(episode?"Scarica episodio":"Scarica film",submit);
         for(Map.Entry<String,String> entry:audio.entrySet()){
@@ -56,10 +85,13 @@ final class DownloadSheet {
                 confirm.setEnabled(!selectedAudio.isEmpty());
             });
         }
-        section("Sottotitoli");
-        subtitleButton=button("",this::editSubs);body.addView(subtitleButton);refreshSubs();
+        subtitleButton=button("",this::editSubs);
+        if(!BuildConfig.MOBILE_COMPAT){
+            section("Sottotitoli");body.addView(subtitleButton);refreshSubs();
+        }
         section("Salva in");
         folder=button("",changeFolder);body.addView(folder);refreshFolder();
+        confirm.setTypeface(Typeface.DEFAULT_BOLD);
         confirm.setTextColor(0xff291739);confirm.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xffe6c6ff));
         LinearLayout.LayoutParams btn=new LinearLayout.LayoutParams(-1,dp(52));btn.topMargin=dp(12);body.addView(confirm,btn);
         ScrollView scroll=new ScrollView(host);scroll.addView(body);dialog.setContentView(scroll);
@@ -117,9 +149,9 @@ final class DownloadSheet {
     }
     void show(){
         Window window=dialog.getWindow();
-        window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));window.setGravity(Gravity.BOTTOM);
+        window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));window.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
         window.setWindowAnimations(android.R.style.Animation_InputMethod);
-        dialog.show();window.setLayout(-1,-2);
+        dialog.show();window.setLayout(Math.min(dp(520),host.getWindow().getDecorView().getWidth()),-2);
     }
     void dismiss(){dialog.dismiss();}
     private int dp(int value){return Math.round(value*host.getResources().getDisplayMetrics().density);}

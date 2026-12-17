@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { usePathname } from "next/navigation";
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -27,6 +28,8 @@ interface Store {
 }
 
 interface Ctx {
+  anime: boolean;
+  backupKey: string;
   configured: boolean;
   ready: boolean;
   user: User | null;
@@ -74,14 +77,18 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       setUser(u);
       unsubDoc?.();
       unsubDoc = undefined;
-      if (!u) {
-        setData(null);
-        setReady(true);
-        return;
-      }
+      setData(null);
+      setReady(!u);
+      if (!u) return;
       unsubDoc = onSnapshot(doc(db(), "users", u.uid), (snap) => {
+        if (auth().currentUser?.uid !== u.uid) return;
         const d = snap.data() as Partial<UserDoc> | undefined;
         setData({ list: [], folders: {}, ratings: {}, ...d } as UserDoc);
+        setReady(true);
+      }, error => {
+        if (auth().currentUser?.uid !== u.uid) return;
+        console.error("Profilo Firestore non disponibile", error.code);
+        setData(null);
         setReady(true);
       });
     });
@@ -93,7 +100,64 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
 
   useDesktopProgress(user?.uid);
 
-  const username = data?.username || user?.email?.split("@")[0] || "";
+  return <LibraryScope {...{ready, user, data}}>{children}</LibraryScope>;
+}
+
+type Profile = UserDoc & { animeLibrary?: Store };
+type AnimeSnapshot = { data: UserDoc } | { error: string };
+
+export function AnimeLibrary({ children }: { children: React.ReactNode }) {
+  const path = usePathname();
+  const account = useUser();
+  // Le uscite usano i progressi del player. I cuori dell'archivio salvano nella lista anime.
+  if (path === "/anime") return <>{children}</>;
+  return <AnimeScope key={account.user?.uid ?? "guest"} listPage={path.startsWith("/lista/")}>
+    {children}
+  </AnimeScope>;
+}
+
+function AnimeScope({ children, listPage }: { children: React.ReactNode; listPage: boolean }) {
+  const account = useUser();
+  const uid = account.user?.uid;
+  const embedded = (account.data as Profile | null)?.animeLibrary;
+  const [snapshot, setSnapshot] = useState<AnimeSnapshot | null>(null);
+  const [attempt, retry] = useState(0);
+  const subscribe = !!uid && account.ready && !embedded;
+  useEffect(() => {
+    if (!uid || !subscribe) return;
+    setSnapshot(null);
+    return onSnapshot(doc(db(), "users", uid, "libraries", "anime"), snap => {
+      const d = snap.data() as Partial<UserDoc> | undefined;
+      setSnapshot({ data: { list: [], folders: {}, ratings: {}, ...d } });
+    }, error => setSnapshot({ error: error.code }));
+  }, [uid, subscribe, attempt]);
+
+  // Alcuni progetti consentono solo users/{uid}. Usa il campo dedicato se la
+  // sottoraccolta è vietata. Gli errori di rete non cambiano la destinazione.
+  const error = snapshot && "error" in snapshot ? snapshot.error : null;
+  const inProfile = !!embedded || (error === "permission-denied" && !!account.data);
+  const data = inProfile ? embedded ?? { list: [], folders: {}, ratings: {} }
+    : snapshot && "data" in snapshot ? snapshot.data : null;
+  const alert = !inProfile && error ? (
+    <div role="alert" className="container page">
+      <p>{error === "permission-denied" ? "Firebase ha negato l’accesso alla lista anime."
+        : "Lista anime temporaneamente non disponibile."} ({error})</p>
+      <button className="btn btn-sm" onClick={() => account.data ? retry(n => n + 1) : window.location.reload()}>Riprova</button>
+    </div>
+  ) : null;
+  if (listPage && alert) return alert;
+  return <LibraryScope anime inProfile={inProfile} ready={account.ready && (!uid || !!data || !!error)}
+    user={account.user} data={data} name={account.username}>{alert}{children}</LibraryScope>;
+}
+
+function LibraryScope({children, ready, user, data, name, anime = false, inProfile = false}: {
+  children: React.ReactNode; ready: boolean; user: User | null; data: UserDoc | null; name?: string; anime?: boolean; inProfile?: boolean
+}) {
+  const username = name || data?.username || user?.email?.split("@")[0] || "";
+  const backupKey = (anime ? "anime:" : "") + (user?.uid || "");
+  const reference = useCallback((uid: string) => anime
+    ? doc(db(), "users", uid, "libraries", "anime")
+    : doc(db(), "users", uid), [anime]);
 
   const items = useMemo<Located[]>(() => {
     if (!data) return [];
@@ -111,22 +175,27 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   const mutate = useCallback(
     async (action: BackupAction, details: string, source: string, fn: (s: Store) => Store | void) => {
       if (!user) throw new Error("Devi accedere");
-      if (data) saveBackup(user, username, action, details, source, data.list, data.folders ?? {});
-      const ref = doc(db(), "users", user.uid);
+      if (!ready || !data) throw new Error("Lista non disponibile. Riprova tra poco.");
+      if (data) saveBackup(user, username, action, details, source, data.list, data.folders ?? {}, backupKey);
+      const ref = inProfile ? doc(db(), "users", user.uid) : reference(user.uid);
       await runTransaction(db(), async (tx) => {
         const snap = await tx.get(ref);
-        const d = (snap.data() ?? {}) as Partial<UserDoc>;
+        const docData = snap.data() as Partial<Profile> | undefined;
+        const d: Partial<UserDoc> = (inProfile ? docData?.animeLibrary : docData) ?? {};
         const store: Store = {
           list: [...(d.list ?? [])],
           folders: Object.fromEntries(Object.entries(d.folders ?? {}).map(([k, v]) => [k, [...v]])),
           ratings: { ...(d.ratings ?? {}) },
         };
         const next = fn(store) ?? store;
-        if (snap.exists()) tx.update(ref, { list: next.list, folders: next.folders, ratings: next.ratings });
+        if (inProfile) {
+          // Sostituisci solo la mappa anime, anche quando si elimina una cartella.
+          tx.set(ref, { animeLibrary: next }, { mergeFields: ["animeLibrary"] });
+        } else if (snap.exists()) tx.update(ref, { list: next.list, folders: next.folders, ratings: next.ratings });
         else tx.set(ref, { list: next.list, folders: next.folders, ratings: next.ratings, email: user.email, username, createdAt: new Date() });
       });
     },
-    [user, data, username],
+    [user, data, username, reference, backupKey, inProfile, ready],
   );
 
   /** Toglie gli elementi da lista e cartelle, restituendo quelli tolti. */
@@ -144,6 +213,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   };
 
   const value: Ctx = {
+    anime, backupKey,
     configured: firebaseConfigured,
     ready,
     user,
@@ -258,6 +328,7 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     importItems: async (incoming, what) => {
       let added = 0;
       await mutate("import", what, "Lista", (s) => {
+        added = 0;
         const all = [...s.list, ...Object.values(s.folders).flat()];
         for (const i of incoming) {
           if (all.some((x) => sameItem(x, i))) continue;
@@ -274,16 +345,16 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     },
 
     manualBackup: () => {
-      if (user && data) saveBackup(user, username, "manual", "Backup manuale", "Lista", data.list, data.folders ?? {});
+      if (user && data) saveBackup(user, username, "manual", "Backup manuale", "Lista", data.list, data.folders ?? {}, backupKey);
     },
 
     getProgress: async (tvId) => {
       if (user) {
-        const snap = await getDoc(doc(db(), "users", user.uid, "progress", `tv_${tvId}`));
+        const snap = await getDoc(doc(reference(user.uid), "progress", `tv_${tvId}`));
         if (snap.exists()) return snap.data() as TvProgress;
       }
       try {
-        const local = localStorage.getItem(`series_progress_${tvId}`);
+        const local = localStorage.getItem(`${anime ? "anime_" : ""}series_progress_${tvId}`);
         return local ? (JSON.parse(local) as TvProgress) : null;
       } catch {
         return null;
@@ -291,15 +362,15 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
     },
 
     setProgress: async (tvId, title, p) => {
-      const key = `series_progress_${tvId}`;
+      const key = `${anime ? "anime_" : ""}series_progress_${tvId}`;
       if (!p) {
         localStorage.removeItem(key);
-        if (user) await deleteDoc(doc(db(), "users", user.uid, "progress", `tv_${tvId}`));
+        if (user) await deleteDoc(doc(reference(user.uid), "progress", `tv_${tvId}`));
         return;
       }
       const value: TvProgress = { lastSeason: p.season, lastEpisode: p.episode, timestamp: Date.now(), title, type: "tv" };
       localStorage.setItem(key, JSON.stringify(value));
-      if (user) await setDoc(doc(db(), "users", user.uid, "progress", `tv_${tvId}`), value, { merge: true });
+      if (user) await setDoc(doc(reference(user.uid), "progress", `tv_${tvId}`), value, { merge: true });
     },
   };
 

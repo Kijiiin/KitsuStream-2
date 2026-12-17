@@ -5,8 +5,8 @@ import "./globals.css";
 import "./mobile.css";
 
 export const metadata: Metadata = {
-  title: { default: "KitsuStream Mobile · Film e Serie TV", template: "%s · KitsuStream" },
-  description: "Il tuo catalogo personale di film e serie TV: lista, cartelle, episodi visti.",
+  title: { default: "KitsuStream Mobile · Film, Serie TV e Anime", template: "%s · KitsuStream" },
+  description: "Il tuo catalogo personale di film, serie TV e anime con lista, cartelle, episodi visti.",
   icons: { icon: "/favicon.ico", apple: "/apple-touch-icon.png" },
 };
 

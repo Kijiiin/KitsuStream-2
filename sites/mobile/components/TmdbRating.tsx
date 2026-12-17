@@ -24,10 +24,12 @@ export function TmdbRating({
   value,
   className,
   showSource = false,
+  source = "TMDb",
 }: {
   value: number | null | undefined;
   className?: "score" | "meta-hot";
   showSource?: boolean;
+  source?: "TMDb" | "AnimeUnity";
 }) {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null;
   const color = auroraColor(value);
@@ -37,9 +39,9 @@ export function TmdbRating({
       color: `rgb(${color})`,
       backgroundColor: className === "meta-hot" ? `rgba(${color}, .13)` : undefined,
     }}>
-      <span className="sr-only">Voto TMDb: </span>
+      <span className="sr-only">Voto {source}: </span>
       <span aria-hidden="true">★ </span>{formatRating(value)}
-      {showSource && <span aria-hidden="true"> TMDb</span>}
+      {showSource && <span aria-hidden="true"> {source}</span>}
     </span>
   );
 }

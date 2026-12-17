@@ -32,6 +32,7 @@ public final class DownloadsActivity extends Activity {
     private final Set<String> collapsed=new HashSet<>();
     private TextView status;
     private Button folders;
+    private String lastCard;
     private Future<?> scan;
     private int generation;
 
@@ -43,7 +44,7 @@ public final class DownloadsActivity extends Activity {
         final int season,episode;
         Entry(Uri uri, String name, String identity) {
             this.uri = uri;this.identity=identity;this.filename=name;this.deleteUri=uri;
-            String title = name.replaceFirst("(?i)\\.mp4$", "");
+            String title = name.replaceFirst("(?i)\\.(?:mp4|mkv)$", "");
             Matcher ep = EPISODE.matcher(title);
             boolean numbered=ep.matches();
             String[] fields=identity.split("/");
@@ -88,7 +89,7 @@ public final class DownloadsActivity extends Activity {
     }
     private TextView text(String value,int size,boolean bold){
         TextView t=new TextView(this);t.setText(value);t.setTextSize(size);t.setTextColor(bold?0xfffbf5ff:0xffd5c7de);
-        if(bold)t.setTypeface(android.graphics.Typeface.DEFAULT,1);return t;
+        if(bold)t.setTypeface(android.graphics.Typeface.DEFAULT,android.graphics.Typeface.BOLD);return t;
     }
     private void regroup(){
         groups.clear();
@@ -102,12 +103,12 @@ public final class DownloadsActivity extends Activity {
         transferPanel=null;
         LinearLayout nav=new LinearLayout(this);nav.setGravity(android.view.Gravity.CENTER_VERTICAL);page.addView(nav);
         button(nav,"‹",v->back()).setContentDescription(selected==null?"Indietro":"Torna a Scaricati");
-        nav.addView(text("KitsuStream",20,true));body=new LinearLayout(this);body.setOrientation(1);
+        nav.addView(text("KitsuStream",20,true));body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         if(selected!=null && groups.containsKey(selected)){
             ScrollView scroll=new ScrollView(this);scroll.addView(body);page.addView(scroll);detail(groups.get(selected));return;
         }
         page.addView(text("Scaricati",31,true));
-        transferPanel=new LinearLayout(this);transferPanel.setOrientation(1);page.addView(transferPanel);updateTransfer();
+        transferPanel=new LinearLayout(this);transferPanel.setOrientation(LinearLayout.VERTICAL);page.addView(transferPanel);updateTransfer();
         LinearLayout actions=new LinearLayout(this);page.addView(actions);
         button(actions,"Scegli cartella",v->pick());folders=button(actions,"Cartelle",v->manage());
         folders.setEnabled(!settings().getAll().isEmpty());
@@ -115,24 +116,31 @@ public final class DownloadsActivity extends Activity {
         int films=0;
         for(List<Entry> g:groups.values())if(OfflineCatalog.kind(g.get(0)).equals("movie"))films++;
         String counts=films+" film · "+(groups.size()-films)+" serie TV · "+size(entries);
-        status.setText((groups.isEmpty()?"Nessun video. Scegli la cartella degli MP4.":counts)+(partial?" · Verifica l’accesso alle cartelle.":""));
-        GridView grid=new GridView(this);grid.setNumColumns(2);grid.setHorizontalSpacing(dp(12));grid.setVerticalSpacing(dp(14));
+        status.setText((groups.isEmpty()?"Nessun video. Scegli la cartella dei video.":counts)+(partial?" · Verifica l’accesso alle cartelle.":""));
+        int columns=Math.max(2,Math.min(6,getResources().getConfiguration().screenWidthDp/168));
+        GridView grid=new GridView(this);grid.setNumColumns(columns);grid.setHorizontalSpacing(dp(12));grid.setVerticalSpacing(dp(14));
         grid.setPadding(0,dp(12),0,dp(12));page.addView(grid,new LinearLayout.LayoutParams(-1,0,1));
         List<String> keys=new ArrayList<>(groups.keySet());
         grid.setAdapter(new BaseAdapter(){
             public int getCount(){return keys.size();} public Object getItem(int i){return keys.get(i);} public long getItemId(int i){return i;}
             public View getView(int i,View unused,ViewGroup parent){
                 String key=keys.get(i);List<Entry> list=groups.get(key);Entry first=list.get(0);org.json.JSONObject data=catalog.cached(key);
-                LinearLayout card=new LinearLayout(DownloadsActivity.this);card.setOrientation(1);
-                int width=(parent.getWidth()-dp(12))/2;if(width<=0)width=dp(150);
+                LinearLayout card=new LinearLayout(DownloadsActivity.this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(4),dp(4),dp(4),dp(4));
+                int width=(parent.getWidth()-dp(12*(columns-1)))/columns-dp(8);if(width<=0)width=dp(150);
                 card.addView(poster(key,name(data,first.series)),-1,width*3/2);
-                card.addView(text(name(data,first.series),16,true));int count=episodeCount(list);
+                TextView caption=text(name(data,first.series),16,true);
+                caption.setMaxLines(2);caption.setEllipsize(android.text.TextUtils.TruncateAt.END);card.addView(caption);int count=episodeCount(list);
                 card.addView(text(first.episode>0?"Serie TV · "+count+(count==1?" episodio":" episodi"):"Film",13,false));
                 card.addView(text(size(list),13,false));
                 return card;
             }
         });
-        grid.setOnItemClickListener((parent,view,index,id)->{selected=keys.get(index);render();});
+        grid.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+            public void onItemSelected(AdapterView<?> v,View child,int i,long id){if(v.hasFocus()&&i>=0&&i<keys.size())lastCard=keys.get(i);}
+            public void onNothingSelected(AdapterView<?> v){}
+        });
+        grid.setOnItemClickListener((parent,view,index,id)->{lastCard=selected=keys.get(index);render();});
+        if(lastCard!=null && keys.contains(lastCard)){grid.setSelection(keys.indexOf(lastCard));grid.requestFocus();}
     }
     private View poster(String key,String name){
         android.graphics.Bitmap image=images.get(key);
@@ -162,7 +170,7 @@ public final class DownloadsActivity extends Activity {
         Entry first=files.get(0);String key=selected;boolean tv=OfflineCatalog.kind(first).equals("tv");
         org.json.JSONObject data=catalog.cached(key);String title=name(data,first.series);
         LinearLayout hero=new LinearLayout(this);hero.setGravity(android.view.Gravity.CENTER_VERTICAL);hero.setPadding(0,dp(12),0,dp(14));body.addView(hero);
-        hero.addView(poster(key,title),dp(100),dp(150));LinearLayout info=new LinearLayout(this);info.setOrientation(1);info.setPadding(dp(12),0,0,0);hero.addView(info);
+        hero.addView(poster(key,title),dp(100),dp(150));LinearLayout info=new LinearLayout(this);info.setOrientation(LinearLayout.VERTICAL);info.setPadding(dp(12),0,0,0);hero.addView(info);
         info.addView(text(tv?"Serie TV":"Film",14,false));info.addView(text(title,25,true));
         List<String> meta=new ArrayList<>();String date=data.optString(tv?"first_air_date":"release_date","");
         if(date.length()>=4)meta.add(date.substring(0,4));int minutes=data.optInt("runtime");
@@ -267,12 +275,15 @@ public final class DownloadsActivity extends Activity {
     }
     private void updateTransfer(){
         if(transferPanel==null)return;
+        View focused=transferPanel.findFocus();
+        String action=focused instanceof Button ? ((Button)focused).getText().toString() : null;
         transferPanel.removeAllViews();
         if(DownloadService.status==null)return;
         transferPanel.addView(text(DownloadService.activeTitle+" · "+DownloadService.status,14,true));
         LinearLayout row=new LinearLayout(this);transferPanel.addView(row);
         button(row,DownloadService.paused?"Riprendi":"Pausa",v->DownloadService.command(this,DownloadService.paused?"resume":"pause")).setEnabled(DownloadService.canPause);
         button(row,"Annulla download",v->confirmCancel(DownloadService.token)).setEnabled(DownloadService.canCancel);
+        if(action!=null)row.getChildAt("Annulla download".equals(action)?1:0).requestFocus();
     }
     private void confirmCancel(String token){
         if(token==null || !token.equals(DownloadService.token) || !DownloadService.canCancel)return;
@@ -288,11 +299,11 @@ public final class DownloadsActivity extends Activity {
                 for(int i=0;i<names.length;i++){org.json.JSONObject h=hits.getJSONObject(i);names[i]=name(h,entry.series)+" · "+h.optString("release_date",h.optString("first_air_date",""));}
                 runOnUiThread(()->{
                     if(isDestroyed() || !old.equals(selected))return;
-                    if(names.length==0){Toast.makeText(this,"Nessun titolo trovato",0).show();return;}
+                    if(names.length==0){Toast.makeText(this,"Nessun titolo trovato",Toast.LENGTH_SHORT).show();return;}
                     new AlertDialog.Builder(this).setTitle("Scegli il titolo").setItems(names,(d,i)->{
                         catalog.associate(entry,hits.optJSONObject(i).optInt("id"));selected=catalog.key(entry);refresh();}).setNegativeButton("Annulla",null).show();
                 });
-            }catch(Exception e){runOnUiThread(()->{if(!isDestroyed())Toast.makeText(this,"Collegati a Internet per cercare il titolo",0).show();});}
+            }catch(Exception e){runOnUiThread(()->{if(!isDestroyed())Toast.makeText(this,"Collegati a Internet per cercare il titolo",Toast.LENGTH_SHORT).show();});}
         });
     }
     private void playCopies(List<Entry> copies){
@@ -301,7 +312,7 @@ public final class DownloadsActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Quale copia vuoi guardare?").setItems(names,(d,i)->play(copies.get(i))).show();
     }
     private void play(Entry e){
-        if(!LocalDownloads.available(getContentResolver(),e.uri)){Toast.makeText(this,"File non disponibile",0).show();refresh();return;}
+        if(!LocalDownloads.available(getContentResolver(),e.uri)){Toast.makeText(this,"File non disponibile",Toast.LENGTH_SHORT).show();refresh();return;}
         String match=catalog.key(e);
         if(e.identity.isEmpty() && OfflineCatalog.known(match)){
             String identity=e.episode>0?match+"/"+e.season+"/"+e.episode:match;
@@ -315,14 +326,16 @@ public final class DownloadsActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putString("selected",selected);}    private void pick() {
         Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         picker.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-        startActivityForResult(picker,PICK_FOLDER);
+        try{startActivityForResult(picker,PICK_FOLDER);}catch(android.content.ActivityNotFoundException e){Toast.makeText(this,"Selettore cartelle non disponibile su questo dispositivo",Toast.LENGTH_LONG).show();}
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
         if(request!=PICK_FOLDER || result!=RESULT_OK || data==null || data.getData()==null)return;
         Uri tree = data.getData();
         try {
-            getContentResolver().takePersistableUriPermission(tree,data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION));
+            if((data.getFlags()&Intent.FLAG_GRANT_WRITE_URI_PERMISSION)!=0)
+                getContentResolver().takePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            else getContentResolver().takePersistableUriPermission(tree,Intent.FLAG_GRANT_READ_URI_PERMISSION);
             String name = DocumentsContract.getTreeDocumentId(tree);
             settings().edit().putString(tree.toString(),name).apply();
         } catch(RuntimeException e) { Toast.makeText(this,"Accesso alla cartella non disponibile",Toast.LENGTH_LONG).show(); }
@@ -350,7 +363,7 @@ public final class DownloadsActivity extends Activity {
         if(scan!=null)scan.cancel(true);
         Set<String> trees = new HashSet<>(settings().getAll().keySet());
         folders.setEnabled(!trees.isEmpty());
-        if(selected==null)status.setText("Ricerca dei file sul telefono…");
+        if(selected==null)status.setText("Ricerca dei file sul dispositivo…");
         scan = worker.submit(()->{
             Map<String,Entry> found = new LinkedHashMap<>();
             boolean partial=scanFiles(this,trees,found);
@@ -422,7 +435,7 @@ public final class DownloadsActivity extends Activity {
         return complete;
     }
     private static void add(android.content.Context context,Map<String,Entry> found,Uri uri,String name,String identity,long bytes){
-        if(name==null || !name.toLowerCase(Locale.ROOT).endsWith(".mp4"))return;
+        if(name==null || !name.toLowerCase(Locale.ROOT).matches(".*\\.(mp4|mkv)$"))return;
         Uri canonical=uri;
         if(DocumentsContract.isDocumentUri(context,uri)){
             if(android.os.Build.VERSION.SDK_INT>=29){

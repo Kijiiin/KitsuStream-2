@@ -20,6 +20,7 @@ import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
+@androidx.annotation.OptIn(markerClass=androidx.media3.common.util.UnstableApi.class)
 final class VideoExport {
     private final Context context;
     private final String url, agent, title;
@@ -45,6 +46,10 @@ final class VideoExport {
     private boolean ended;
     private String downloadKey;
     private Set<String> audioSelection, subtitleSelection;
+    private int height;
+    private boolean mkv;
+    private String extension(){return mkv?".mkv":".mp4";}
+    private String mime(){return mkv?"video/x-matroska":"video/mp4";}
 
     private static final class Part {
         final Uri url;
@@ -64,9 +69,11 @@ final class VideoExport {
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException();
     }
     static VideoExport start(Context context, String url, String agent, Map<String,String> headers,
-                             String title, String key, Uri destination, ArrayList<String> audio, ArrayList<String> subtitles, String token, boolean resumed, java.util.function.Consumer<String> done) throws IOException {
+                             String title, String key, Uri destination, ArrayList<String> audio, ArrayList<String> subtitles, String format, int height, String token, boolean resumed, java.util.function.Consumer<String> done) throws IOException {
         VideoExport job = new VideoExport(context,url,agent,headers,title,destination,token,done);
-        job.downloadKey=key;job.retryable=resumed;
+        if(BuildConfig.MOBILE_COMPAT && (!"mp4".equals(format)||!subtitles.isEmpty()))
+            throw new IOException("Download da riavviare in MP4");
+        job.height=height;job.mkv="mkv".equals(format);job.downloadKey=key;job.retryable=resumed;
         if(key!=null){
             String[] parts=key.split("/");
             if(parts.length==2 || parts.length==4)new Thread(()->{
@@ -123,6 +130,10 @@ final class VideoExport {
         TrackMenu menu = inventory(url, agent, headers);
         if (audioSelection.isEmpty() || !menu.labels(true).keySet().containsAll(audioSelection)
                 || !menu.subtitles.keySet().containsAll(subtitleSelection)) throw new IOException("Tracce cambiate");
+        if(height>0){
+            if(!menu.heights.containsKey(height))throw new IOException("Qualità cambiata");
+            menu.video=menu.heights.get(height);
+        }
         parts.add(new Part(menu.video,null,audioSelection.contains(TrackMenu.EMBEDDED)));
         menu.audio.forEach((key,r) -> {
             if (audioSelection.contains(key)) parts.add(new Part(Objects.requireNonNull(r.url),r,true));
@@ -244,12 +255,12 @@ final class VideoExport {
                 (r.format.selectionFlags&C.SELECTION_FLAG_FORCED)!=0?"forced":
                 (r.format.selectionFlags&C.SELECTION_FLAG_DEFAULT)!=0?"default":"0");
     }
-    private void assemble() throws Exception {
+    private File assembleFull() throws Exception {
         for(int i=0;i<captions.size();i++){
             phase="sottotitoli "+captions.get(i).name;
             captionFiles.add(subtitles(captions.get(i),i));
         }
-        phase="creazione MP4";
+        phase=mkv?"creazione MKV":"creazione MP4";
         List<String> args=new ArrayList<>(Arrays.asList("-hide_banner","-loglevel","error","-nostdin","-y"));
         for(int i=0;i<parts.size();i++)Collections.addAll(args,"-i",av(i).getPath());
         for(File s:captionFiles) {
@@ -269,35 +280,66 @@ final class VideoExport {
             Collections.addAll(args,"-map",(parts.size()+i)+":s:0");
             metadata(args,"s:"+i,captions.get(i));
         }
-        File output=new File(dir,"final.mp4");
-        Collections.addAll(args,"-c:v","copy","-c:a","copy","-c:s","mov_text",output.getPath());
-        if(cancelled)return;
+        File output=new File(dir,"final"+extension());
+        Collections.addAll(args,"-c:v","copy","-c:a","copy","-c:s",mkv?"srt":"mov_text",output.getPath());
+        if(cancelled)throw new IOException("Download interrotto");
         FFmpegSession mux=FFmpegKit.executeWithArguments(args.toArray(new String[0]));
         if(!ReturnCode.isSuccess(mux.getReturnCode()))throw new IOException();
         phase="verifica tracce";
-        if(cancelled)return;
+        if(cancelled)throw new IOException("Download interrotto");
         verify(output);
-        FFprobeSession probe=FFprobeKit.executeWithArguments(new String[]{"-v","error","-show_entries",
-                "stream=codec_type,nb_frames:stream_tags=handler_name,language","-of","json",output.getPath()});
+        // Matroska lacks a reliable nb_frames header. Count actual packets when validating it.
+        List<String> verifyArgs=new ArrayList<>(Arrays.asList("-v","error"));
+        if(mkv)verifyArgs.add("-count_packets");
+        Collections.addAll(verifyArgs,"-show_entries","stream=codec_type,nb_frames,nb_read_packets:stream_tags=title,handler_name,language",
+                "-of","json",output.getPath());
+        FFprobeSession probe=FFprobeKit.executeWithArguments(verifyArgs.toArray(new String[0]));
+        if(!ReturnCode.isSuccess(probe.getReturnCode()))throw new IOException();
         JSONArray streams=new JSONObject(probe.getOutput()).getJSONArray("streams");
         int a=0,s=0;
         for(int i=0;i<streams.length();i++){
             JSONObject stream=streams.getJSONObject(i);
             String type=stream.getString("codec_type");
             if(type.equals("video"))continue;
-            if(stream.optLong("nb_frames",0)<=0)throw new IOException();
+            if(stream.optLong(mkv?"nb_read_packets":"nb_frames",0)<=0)throw new IOException();
             if(type.equals("audio")){
                 int partIndex = parts.get(0).keepAudio ? a : a + 1;
                 Rendition r = parts.get(partIndex).audio;
-                if(r != null && !r.name.equals(stream.getJSONObject("tags").optString("handler_name")))throw new IOException();
+                if(r != null && !r.name.equals(stream.getJSONObject("tags").optString(mkv?"title":"handler_name")))throw new IOException();
                 a++;
             }
             if(type.equals("subtitle")){
-                if(!captions.get(s++).name.equals(stream.getJSONObject("tags").optString("handler_name")))throw new IOException();
+                if(!captions.get(s++).name.equals(stream.getJSONObject("tags").optString(mkv?"title":"handler_name")))throw new IOException();
             }
         }
         if(a!=audioCount || s!=captions.size())throw new IOException();
-        for(int i=0;i<parts.size();i++) av(i).delete();
+        return output;
+    }
+
+    private File assembleCompat() throws IOException {
+        phase="creazione MP4";
+        List<File> audio=new ArrayList<>();
+        List<String> languages=new ArrayList<>();
+        for(int i=0;i<parts.size();i++){
+            Part part=parts.get(i);
+            if(!part.keepAudio)continue;
+            audio.add(av(i));
+            languages.add(part.audio==null?null:lang(part.audio));
+        }
+        // A self-contained stream already has the desired MP4 container.
+        if(parts.size()==1 && parts.get(0).keepAudio){
+            verify(av(0));
+            return av(0);
+        }
+        File output=new File(dir,"final.mp4");
+        CompatMuxer.merge(output,av(0),audio,languages,()->cancelled);
+        verify(output);
+        return output;
+    }
+
+    private void assemble() throws Exception {
+        File output=BuildConfig.MOBILE_COMPAT?assembleCompat():assembleFull();
+        for(int i=0;i<parts.size();i++)if(!output.equals(av(i)))av(i).delete();
         phase="salvataggio";
         if(cancelled)return;
         Uri saved;
@@ -305,7 +347,7 @@ final class VideoExport {
         else if(android.provider.DocumentsContract.isTreeUri(destination) && !android.provider.DocumentsContract.isDocumentUri(context,destination)) {
             Uri parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(destination,
                     android.provider.DocumentsContract.getTreeDocumentId(destination));
-            Uri created = android.provider.DocumentsContract.createDocument(context.getContentResolver(), parent,"video/mp4",title+".mp4");
+            Uri created = android.provider.DocumentsContract.createDocument(context.getContentResolver(), parent,mime(),title+extension());
             if(created==null) throw new IOException();
             try { copy(context,output,created);commitOutput();saved=created; }
             catch(IOException | RuntimeException e) {
@@ -317,7 +359,7 @@ final class VideoExport {
             commitOutput();copy(context,output,destination);saved=destination;
         }
         LocalDownloads.record(context,downloadKey,saved);
-        ui.post(()->finish(destination==null?"MP4 salvato in Download":"MP4 salvato"));
+        ui.post(()->finish((mkv?"MKV":"MP4")+(destination==null?" salvato in Download":" salvato")));
     }
 
     private synchronized void commitOutput() throws IOException{
@@ -383,9 +425,10 @@ final class VideoExport {
     }
 
     private Uri publish(Context context, File file, String name) throws IOException {
+        if(android.os.Build.VERSION.SDK_INT<29)throw new IOException("Scegli una cartella per il video");
         ContentValues meta = new ContentValues();
-        meta.put(MediaStore.MediaColumns.DISPLAY_NAME, name + ".mp4");
-        meta.put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4");
+        meta.put(MediaStore.MediaColumns.DISPLAY_NAME, name + extension());
+        meta.put(MediaStore.MediaColumns.MIME_TYPE, mime());
         meta.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
         meta.put(MediaStore.MediaColumns.IS_PENDING, 1);
         Uri uri = context.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, meta);

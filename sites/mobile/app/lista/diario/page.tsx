@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useId, useMemo, useState, useSyncExternalStore } from "react";
 import { Poster } from "@/components/MediaCard";
 import { useUser } from "@/components/UserProvider";
+import { animeHref } from "@/lib/anime";
 import { hrefFor, tmdbIdOf } from "@/lib/format";
 import type { ListItem } from "@/lib/types";
 import styles from "./diario.module.css";
@@ -89,14 +90,14 @@ function DiaryFrame({ entry }: { entry: Entry }) {
 
   return (
     <li className={styles.frame}>
-      {tmdbId ? <Link className={styles.frameLink} href={hrefFor(item.type, tmdbId)} aria-label={label}>{content}</Link>
+      {tmdbId ? <Link className={styles.frameLink} href={item.animeSlug ? animeHref(item) : hrefFor(item.type, tmdbId)} aria-label={label}>{content}</Link>
         : <div className={styles.frameLink}>{content}</div>}
     </li>
   );
 }
 
 export default function DiaryPage() {
-  const { ready, user, items } = useUser();
+  const { ready, user, items, anime } = useUser();
   const columns = useSyncExternalStore(subscribeToWidth, getColumns, getServerColumns);
   const thisYear = String(new Date().getFullYear());
   const [selectedYear, setSelectedYear] = useState(thisYear);
@@ -137,7 +138,7 @@ export default function DiaryPage() {
     <div className="container page">
       <div className={styles.diary}>
         <div className={styles.toolbar}>
-          <Link href="/lista?tab=completati" className={styles.back}>← Completati</Link>
+          <Link href={anime ? "/lista/anime?tab=completati" : "/lista?tab=completati"} className={styles.back}>← Completati</Link>
           <label className={styles.picker}>Anno
             <select value={year} onChange={(event) => setSelectedYear(event.target.value)}>
               {years.map((value) => <option key={value} value={value}>{value}</option>)}

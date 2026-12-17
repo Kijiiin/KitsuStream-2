@@ -31,12 +31,12 @@ public final class DownloadService extends Service {
         else c.startService(intent);
     }
     static void start(Context c,String url,String agent,Map<String,String> headers,String title,String key,
-                      android.net.Uri destination,ArrayList<String> audio,ArrayList<String> subtitles){
+                      android.net.Uri destination,ArrayList<String> audio,ArrayList<String> subtitles,String format,int height){
         restorePaused(c);if(status!=null)throw new IllegalStateException("Download già presente");
         Bundle options=new Bundle();headers.forEach(options::putString);
         token=UUID.randomUUID().toString();activeTitle=title;paused=false;canPause=false;canCancel=false;
         Intent job=new Intent(c,DownloadService.class).putExtra("playlist",url).putExtra("agent",agent)
-            .putExtra("key",key).putExtra("headers",options).putExtra("token",token).putExtra("title",title)
+            .putExtra("key",key).putExtra("format",format).putExtra("height",height).putExtra("headers",options).putExtra("token",token).putExtra("title",title)
             .putStringArrayListExtra("audio",audio).putStringArrayListExtra("subtitles",subtitles).setData(destination);
         update("Avvio download…");
         try{c.startForegroundService(job);}catch(RuntimeException e){token=null;update(null);throw e;}
@@ -55,8 +55,8 @@ public final class DownloadService extends Service {
             if(finished || exporter==null || stopping!=null)return;
             percent=exporter.progress();
             boolean enabled=exporter.canControl();
-            String text=percent==98?"Preparazione MP4…":percent<0?"Download in corso…":"Download "+percent+"%";
-            if(!enabled)text="Salvataggio MP4…";
+            String text=percent==98?"Preparazione video…":percent<0?"Download in corso…":"Download "+percent+"%";
+            if(!enabled)text="Salvataggio video…";
             if(!text.equals(status) || canPause!=enabled){
                 canPause=enabled;canCancel=enabled;update(text);notices.notify(NOTICE,notice(text,true));
             }
@@ -100,7 +100,7 @@ public final class DownloadService extends Service {
             if(b!=null)for(String key:b.keySet())headers.put(key,b.getString(key));
             exporter=VideoExport.start(getApplicationContext(),intent.getStringExtra("playlist"),intent.getStringExtra("agent"),
                 headers,activeTitle,intent.getStringExtra("key"),intent.getData(),intent.getStringArrayListExtra("audio"),
-                intent.getStringArrayListExtra("subtitles"),id,"resume".equals(action),this::finish);
+                intent.getStringArrayListExtra("subtitles"),intent.getStringExtra("format"),intent.getIntExtra("height",0),id,"resume".equals(action),this::finish);
             handler.post(tick);
         }catch(Exception e){finish("Impossibile iniziare il download");}
         return START_NOT_STICKY;

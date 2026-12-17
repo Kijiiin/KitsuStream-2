@@ -1,10 +1,56 @@
 (() => {
   const frame = globalThis.crypto?.randomUUID?.() || String(Math.random());
+  const anime=location.hostname==="animeunity.cv";
+  const embed=location.hostname==="vixcloud.cc" && location.pathname.startsWith("/embed/");
+  function styles(){
+    const style=document.createElement("style");
+    style.textContent=(anime?`
+  html:has(iframe[src^="https://vixcloud.cc/embed/"]), body:has(iframe[src^="https://vixcloud.cc/embed/"]) {
+    --page-zoom: 1 !important;
+    zoom: 1 !important;
+    overflow: hidden !important;
+    background: black !important;
+  }
+  body *:has(iframe[src^="https://vixcloud.cc/embed/"]) {
+    transform: none !important;
+    contain: none !important;
+    filter: none !important;
+    isolation: auto !important;
+    z-index: auto !important;
+    overflow: visible !important;
+  }
+  iframe[src^="https://vixcloud.cc/embed/"] {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    border: 0 !important;
+    margin: 0 !important;
+    background: black !important;
+    z-index: 2147483647 !important;
+  }
+`:"")+`
+      video {object-fit:contain!important;object-position:center!important}
+      html.kitsu-cinema .vjs-control-bar,html.kitsu-cinema .vjs-big-play-button,
+      html.kitsu-cinema .jw-controls,html.kitsu-cinema .plyr__controls,
+      html.kitsu-cinema .plyr__control--overlaid {display:none!important}
+    `;
+    (document.head||document.documentElement).append(style);
+  }
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",styles,{once:true});else styles();
+  const attempted=new WeakSet();
   let selected = null;
   let previousPause = true;
 
   function report() {
     const videos = Array.from(document.querySelectorAll("video"));
+    if(embed)for(const video of videos){
+      if(!attempted.has(video)&&video.readyState>=1&&video.paused&&!video.ended){
+        attempted.add(video);video.play().catch(()=>{});
+      }
+    }
     const eligible = videos.filter(video => {
       const box = video.getBoundingClientRect();
       return video.readyState >= 1 && Number.isFinite(video.duration) &&
@@ -52,6 +98,7 @@
     const root=selected.closest(".jwplayer");
     const jw=root && typeof window.jwplayer==="function" && window.jwplayer(root.id);
     if(command==="controls"){
+      document.documentElement.classList.toggle("kitsu-cinema",!value);
       if(jw && typeof jw.setControls==="function")jw.setControls(Boolean(value));
       else if(value===0 && selected.controls){selected.dataset.kitsuNativeControls="1";selected.controls=false}
       else if(value===1 && selected.dataset.kitsuNativeControls){selected.controls=true;delete selected.dataset.kitsuNativeControls}
@@ -90,6 +137,7 @@
   };
 
   setInterval(report, 1000);
+  document.addEventListener("loadedmetadata", report, true);
   document.addEventListener("playing", report, true);
   document.addEventListener("pause", report, true);
   document.addEventListener("emptied", report, true);

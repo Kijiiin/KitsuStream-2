@@ -26,6 +26,7 @@ final class CinemaControls extends FrameLayout {
     void series(boolean enabled){
         series=enabled;
         auto.setVisibility(series?VISIBLE:GONE);
+        requestLayout();
         updateSwitch();
     }
     boolean autoEnabled(){
@@ -64,8 +65,12 @@ final class CinemaControls extends FrameLayout {
         }
     }
     Button watched,next;
-    private final Button play;
-    private final TextView elapsed,total;
+    private final Button play,audio;
+    private final TextView elapsed,total,heading,seriesName,finish,compactFinish;
+    private final LinearLayout head,top,center;
+    private final View balance;
+    private final java.text.SimpleDateFormat hour=new java.text.SimpleDateFormat("HH:mm",Locale.ITALY);
+    private long finishMinute=-1;
     private final SeekBar bar;
     private final Actions actions;
     private double position,length;
@@ -79,11 +84,11 @@ final class CinemaControls extends FrameLayout {
         setContentDescription("Mostra o nascondi i comandi Cinema");
         chrome=new FrameLayout(activity);
         addView(chrome,new LayoutParams(-1,-1));
-        LinearLayout head=column();
+        head=column();
         head.setPadding(dp(16),dp(8),dp(16),dp(14));
         head.setBackground(fade(true));
         chrome.addView(head,new LayoutParams(-1,-2,Gravity.TOP));
-        LinearLayout top=row();
+        top=row();
         TextView brand=text("KitsuStream",17);
         android.text.SpannableString logo=new android.text.SpannableString("KitsuStream");
         logo.setSpan(new android.text.style.ForegroundColorSpan(ACCENT),5,10,0);
@@ -91,18 +96,31 @@ final class CinemaControls extends FrameLayout {
         top.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
         if(back!=null)top.addView(button("‹","Torna alla scheda",back,false),dp(44),dp(44));
         head.addView(top);
-        if(!episode.isEmpty())head.addView(text(episode,12));
-        TextView heading=text(title,22);heading.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+        seriesName=text("",14);
+        seriesName.setSingleLine();seriesName.setEllipsize(TextUtils.TruncateAt.END);seriesName.setTextColor(ACCENT);
+        head.addView(seriesName);
+        heading=text("",22);heading.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+        episodeTitle(title,episode);
         heading.setSingleLine();heading.setEllipsize(TextUtils.TruncateAt.END);head.addView(heading);
-        LinearLayout center=row();center.setGravity(Gravity.CENTER);
+        center=row();center.setGravity(Gravity.CENTER);
+        balance=new View(activity);center.addView(balance,dp(60),1);
         chrome.addView(center,new LayoutParams(-2,-2,Gravity.CENTER));
         center.addView(button("−10","Indietro di 10 secondi",()->seek(position-10),false),dp(52),dp(50));
         play=button("▶","Riproduci",actions::toggle,true);
         LinearLayout.LayoutParams middle=new LinearLayout.LayoutParams(dp(62),dp(62));
         middle.setMargins(dp(14),0,dp(14),0);center.addView(play,middle);
         center.addView(button("+10","Avanti di 10 secondi",()->seek(position+10),false),dp(52),dp(50));
+        Button skip=button("+85 s","Avanti di 85 secondi",()->seek(position+85),false);
+        skip.setTypeface(Typeface.DEFAULT_BOLD);skip.setSingleLine();
+        skip.setAutoSizeTextTypeUniformWithConfiguration(11,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        ((GradientDrawable)skip.getBackground()).setStroke(dp(1),0x6ae5ccff);
+        LinearLayout.LayoutParams skipSize=new LinearLayout.LayoutParams(dp(56),dp(50));
+        skipSize.setMarginStart(dp(4));center.addView(skip,skipSize);
         LinearLayout foot=column();foot.setPadding(dp(14),dp(8),dp(14),dp(6));foot.setBackground(fade(false));
         chrome.addView(foot,new LayoutParams(-1,-2,Gravity.BOTTOM));
+        finish=text("",16);finish.setTypeface(Typeface.DEFAULT_BOLD);finish.setTextColor(ACCENT);
+        finish.setPadding(dp(2),0,0,dp(2));finish.setSingleLine();
+        foot.addView(finish);
         LinearLayout times=row();elapsed=text("0:00",12);total=text("0:00",12);times.addView(elapsed);
         bar=new SeekBar(activity);bar.setContentDescription("Posizione nel video");bar.setMax(10000);
         bar.setProgressTintList(ColorStateList.valueOf(ACCENT));bar.setThumbTintList(ColorStateList.valueOf(ACCENT));
@@ -115,38 +133,61 @@ final class CinemaControls extends FrameLayout {
             }
         });
         LinearLayout buttons=row();buttons.setGravity(Gravity.END);foot.addView(buttons);
+        compactFinish=text("",15);compactFinish.setTextColor(ACCENT);
+        compactFinish.setSingleLine();compactFinish.setTypeface(Typeface.DEFAULT_BOLD);
+        buttons.addView(compactFinish,new LinearLayout.LayoutParams(0,-2,1));
         auto=button("AutoNext","AutoNext",()->{
             getContext().getSharedPreferences("cinema",0).edit().putBoolean("autoNext",!autoEnabled()).apply();
             updateSwitch();
         },false);
         series(false);
-        Button audio=button("Audio e sottotitoli","Audio e sottotitoli",actions::tracks,false);
+        audio=button("Audio e sottotitoli","Audio e sottotitoli",actions::tracks,false);
         audio.setCompoundDrawablesWithIntrinsicBounds(new Icon(false,false),null,null,null);
         for(Button b:new Button[]{auto,audio}){
             b.setSingleLine();b.setTypeface(Typeface.DEFAULT_BOLD);
             b.setCompoundDrawablePadding(dp(5));
             b.setAutoSizeTextTypeUniformWithConfiguration(9,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             ((GradientDrawable)b.getBackground()).setStroke(dp(1),0x1fe5ccff);
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(44));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(48));
             lp.setMarginEnd(dp(5));buttons.addView(b,lp);
         }
-        buttons.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
-            int available=r-l-dp(60);
-            if(available<=0)return;
-            int width=Math.min(dp(128),available*42/100);
-            if(auto.getLayoutParams().width!=width){
-                auto.getLayoutParams().width=width;
-                audio.getLayoutParams().width=Math.min(dp(192),available-width);
-                buttons.post(buttons::requestLayout);
-            }
-        });
         if(fullscreen!=null){
             fullscreenButton=button("⛶","Schermo intero",fullscreen,false);
-            buttons.addView(fullscreenButton,dp(48),dp(44));
+            buttons.addView(fullscreenButton,dp(48),dp(48));
             enableVideoTaps(fullscreen);
         }
     }
 
+    void episodeTitle(String title,String episode){
+        boolean hasEpisode=episode!=null&&!episode.isEmpty();
+        seriesName.setText(hasEpisode?title:"");
+        seriesName.setVisibility(hasEpisode?VISIBLE:GONE);
+        heading.setText(hasEpisode?episode:title);
+    }
+
+    @Override protected void onMeasure(int widthSpec,int heightSpec){
+        // Keep the tap targets and the timeline apart on short landscape screens.
+        int height=MeasureSpec.getSize(heightSpec),width=MeasureSpec.getSize(widthSpec);
+        // Measure the actions in this pass so the very first frame after rotation is usable.
+        int available=Math.max(0,width-dp(fullscreenButton==null?40:88));
+        int switchWidth=series?Math.min(dp(128),Math.round(available*.395f)):0;
+        auto.getLayoutParams().width=switchWidth;
+        audio.getLayoutParams().width=Math.min(dp(192),available-switchWidth);
+        boolean compact=height<dp(316);
+        boolean tiny=height<dp(245);
+        balance.setVisibility(width>=dp(320)?VISIBLE:GONE);
+        top.setVisibility(compact?GONE:VISIBLE);
+        head.setVisibility(tiny?GONE:VISIBLE);
+        heading.setTextSize(compact?17:22);
+        boolean inlineTime=width>=dp(560);
+        compactFinish.setVisibility(inlineTime?VISIBLE:GONE);
+        finish.setVisibility(inlineTime||compact?GONE:VISIBLE);
+        LayoutParams pos=(LayoutParams)center.getLayoutParams();
+        pos.gravity=tiny?Gravity.TOP|Gravity.CENTER_HORIZONTAL:Gravity.CENTER;
+        pos.topMargin=tiny?Math.max(0,(height-dp(156))/2):0;
+        pos.bottomMargin=compact&&!tiny?dp(30):0;
+        super.onMeasure(widthSpec,heightSpec);
+    }
     private void enableVideoTaps(Runnable fullscreen) {
         GestureDetector taps = new GestureDetector(getContext(), new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent event) {
@@ -196,13 +237,25 @@ final class CinemaControls extends FrameLayout {
     private GradientDrawable fade(boolean top){return new GradientDrawable(top?GradientDrawable.Orientation.TOP_BOTTOM:GradientDrawable.Orientation.BOTTOM_TOP,new int[]{0xea14111d,0x0014111d});}
     private int dp(int n){return Math.round(getResources().getDisplayMetrics().density*n);}
     private static String clock(double seconds){long s=(long)Math.max(0,seconds);return s>=3600?String.format(Locale.ROOT,"%d:%02d:%02d",s/3600,s/60%60,s%60):String.format(Locale.ROOT,"%d:%02d",s/60,s%60);}
-    private void seek(double seconds){if(length>0)actions.seek(Math.max(0,Math.min(length,seconds)));schedule();}
-    private void schedule(){removeCallbacks(hide);if(running && !dragging && chromeVisible() && !((android.view.accessibility.AccessibilityManager)getContext().getSystemService("accessibility")).isTouchExplorationEnabled())postDelayed(hide,4800);}
+    private void seek(double seconds){
+        if(length>0){
+            position=Math.max(0,Math.min(length,seconds));
+            actions.seek(position);
+        }
+        schedule();
+    }
+    private void schedule(){removeCallbacks(hide);if(running && !dragging && chromeVisible() && !((android.view.accessibility.AccessibilityManager)getContext().getSystemService(android.content.Context.ACCESSIBILITY_SERVICE)).isTouchExplorationEnabled())postDelayed(hide,4800);}
     void showControls(boolean visible){chrome.setVisibility(visible?VISIBLE:GONE);schedule();}
     void update(double seconds,double duration,boolean active){
         length=Math.max(0,duration);position=seconds;
         if(!dragging){elapsed.setText(clock(seconds));bar.setProgress(length>0?(int)(seconds*10000/length):0);}
         total.setText(clock(length));bar.setEnabled(length>0);
+        long end=length>0?(System.currentTimeMillis()+(long)(Math.max(0,length-seconds)*1000))/60000L:0;
+        if(end!=finishMinute){
+            finishMinute=end;
+            finish.setText(end==0?"":"Fine alle "+hour.format(new java.util.Date(end*60000L)));
+            compactFinish.setText(finish.getText());
+        }
         if(running!=active){running=active;play.setText(active?"Ⅱ":"▶");play.setContentDescription(active?"Pausa":"Riproduci");showControls(true);}
     }
     @Override protected void onDetachedFromWindow(){removeCallbacks(hide);super.onDetachedFromWindow();}

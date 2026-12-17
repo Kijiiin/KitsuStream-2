@@ -43,7 +43,7 @@ button, a, input, select { -webkit-tap-highlight-color: transparent; }
   border-bottom: 1px solid rgb(164 131 200 / .15);
 }
 .mobile-top { min-height: 60px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.mobile-logo { display: inline-flex; align-items: center; gap: 5px; font-size: 22px; font-weight: 800; letter-spacing: -.065em; }
+.mobile-logo { display: inline-flex; align-items: center; gap: 5px; font-size: 22px; font-weight: 750; letter-spacing: -.025em; }
 .mobile-logo > span > span { color: var(--accent); }
 .mobile-logo:hover { color: var(--text); }
 .mobile-profile { position: relative; }
@@ -63,7 +63,7 @@ button, a, input, select { -webkit-tap-highlight-color: transparent; }
 }
 .mobile-nav-inner {
   width: min(100%, 560px); margin-inline: auto; min-height: var(--nav-height);
-  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
   padding: 4px max(5px, env(safe-area-inset-right, 0px)) 5px max(5px, env(safe-area-inset-left, 0px));
 }
 .mobile-nav a {
@@ -238,3 +238,17 @@ button, a, input, select { -webkit-tap-highlight-color: transparent; }
   *, *::before, *::after { scroll-behavior: auto !important; }
 }
 
+
+.mobile-downloads {
+  margin-left:auto; display:grid; place-items:center; width:44px; height:44px;
+  color:var(--accent-soft); background:var(--surface); border:1px solid var(--line); border-radius:14px;
+}
+.mobile-nav-inner > a { min-width:0; -webkit-tap-highlight-color:transparent; }
+nav[aria-label="Raccolta"] { width:100%; display:flex; flex-wrap:nowrap; }
+nav[aria-label="Raccolta"] > a { flex:1; justify-content:center; text-align:center; }
+nav[aria-label="Raccolta"] > a[aria-current="page"] { color:var(--accent-ink); background:var(--accent); }
+@media(max-width:360px) {
+  .mobile-top { gap:6px; }
+  .mobile-logo {font-size:18px}
+  .mobile-nav-icon {width:39px}
+}

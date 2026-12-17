@@ -14,7 +14,8 @@ final class PausedDownload {
     static boolean save(Context c,Intent job){
         try{
             JSONObject data=new JSONObject();
-            for(String name:new String[]{"token","playlist","agent","key","title"})data.put(name,job.getStringExtra(name));
+            for(String name:new String[]{"token","playlist","agent","key","title","format"})data.put(name,job.getStringExtra(name));
+            data.put("height",job.getIntExtra("height",0));
             if(job.getData()!=null)data.put("destination",job.getData().toString());
             JSONObject headers=new JSONObject();
             Bundle bundle=job.getBundleExtra("headers");
@@ -29,7 +30,8 @@ final class PausedDownload {
             String saved=c.getSharedPreferences(STORE,0).getString("job",null);
             if(saved==null)return null;
             JSONObject data=new JSONObject(saved);Intent job=new Intent(c,DownloadService.class);
-            for(String name:new String[]{"token","playlist","agent","key","title"})if(data.has(name))job.putExtra(name,data.getString(name));
+            for(String name:new String[]{"token","playlist","agent","key","title","format"})if(data.has(name))job.putExtra(name,data.getString(name));
+            job.putExtra("height",data.optInt("height"));
             java.util.UUID.fromString(job.getStringExtra("token"));
             if(data.has("destination"))job.setData(Uri.parse(data.getString("destination")));
             Bundle bundle=new Bundle();JSONObject headers=data.getJSONObject("headers");

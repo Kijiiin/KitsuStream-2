@@ -1,13 +1,14 @@
 plugins { id 'com.android.application' }
 
+def compat = providers.gradleProperty('kitsuMobileCompat').orElse('false').get().toBoolean()
 def siteUrl = providers.gradleProperty('kitsuMobileUrl')
     .orElse(providers.environmentVariable('KITSU_MOBILE_URL'))
-    .orElse('https://kitsu-mobile.example.invalid')
+    .orElse('https://kitsustream-mobile.vercel.app')
     .get()
 def site = new URI(siteUrl)
 if (site.scheme != 'https' || !site.host || site.userInfo || site.query != null || site.fragment != null ||
         !(site.port in [-1, 443]) || !(site.path in ['', '/'])) {
-    throw new GradleException('kitsuMobileUrl deve essere un indirizzo HTTPS senza percorso, per esempio https://kitsu-mobile.vercel.app')
+    throw new GradleException('kitsuMobileUrl deve essere un indirizzo HTTPS senza percorso, per esempio https://kitsustream-mobile.vercel.app')
 }
 siteUrl = 'https://' + site.host.toLowerCase(Locale.ROOT)
 
@@ -18,9 +19,14 @@ android {
         applicationId 'app.kitsustream.phone'
         minSdk 26
         targetSdk 35
-        versionCode 18
-        versionName '1.3.0'
+        versionCode 19
+        buildConfigField 'boolean', 'MOBILE_COMPAT', compat.toString()
+        versionName '1.4.0'
         buildConfigField 'String', 'KITSU_SITE_URL', '"' + siteUrl + '"'
+    }
+    testOptions { unitTests.includeAndroidResources = true }
+    if (compat) {
+        packaging { jniLibs.excludes += ['**/*.so'] }
     }
     buildFeatures { buildConfig = true }
     compileOptions {
@@ -30,6 +36,8 @@ android {
 }
 
 dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
     implementation 'androidx.media3:media3-ui:1.5.1'
     implementation 'androidx.webkit:webkit:1.14.0'
     implementation 'androidx.media3:media3-transformer:1.5.1'

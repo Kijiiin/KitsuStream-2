@@ -5,9 +5,12 @@ import androidx.media3.exoplayer.hls.playlist.*;
 import androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist.*;
 import java.util.*;
 
+@androidx.annotation.OptIn(markerClass=androidx.media3.common.util.UnstableApi.class)
 final class TrackMenu {
     static final String EMBEDDED = "@embedded";
     Uri video;
+    // Keep only qualities which offer the same set of audio and subtitle tracks.
+    final SortedMap<Integer,Uri> heights=new TreeMap<>(Collections.reverseOrder());
     String embeddedName;
     final Map<String,Rendition> audio = new LinkedHashMap<>();
     final Map<String,Rendition> subtitles = new LinkedHashMap<>();
@@ -21,6 +24,12 @@ final class TrackMenu {
         HlsMultivariantPlaylist master = (HlsMultivariantPlaylist) playlist;
         Variant variant = Collections.max(master.variants, Comparator.comparingInt(v -> v.format.bitrate));
         video = variant.url;
+        List<Variant> sorted=new ArrayList<>(master.variants);
+        sorted.sort(Comparator.comparingInt((Variant v)->v.format.bitrate).reversed());
+        for(Variant v:sorted)if(v.format.height>0&&Objects.equals(v.audioGroupId,variant.audioGroupId)
+                &&Objects.equals(v.subtitleGroupId,variant.subtitleGroupId)){
+            heights.putIfAbsent(v.format.height,v.url);
+        }
         for (Rendition r : master.audios) if (Objects.equals(r.groupId, variant.audioGroupId)) audio.put(key(r), r);
         for (Rendition r : master.subtitles) if (Objects.equals(r.groupId, variant.subtitleGroupId)) subtitles.put(key(r), r);
         if (audio.isEmpty() || master.muxedAudioFormat != null) {
