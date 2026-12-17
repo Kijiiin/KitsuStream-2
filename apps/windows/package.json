@@ -1,6 +1,6 @@
 {
   "name": "kitsustream",
-  "version": "2.7.1",
+  "version": "3.0.0",
   "description": "KitsuStream per Windows",
   "author": "KitsuStream",
   "private": true,
@@ -17,6 +17,7 @@
     },
     "files": [
       "main.cjs",
+      "anime.cjs",
       "window-state.cjs",
       "player-back.html",
       "cinema.html",

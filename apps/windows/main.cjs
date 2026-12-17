@@ -30,7 +30,8 @@ function httpsUrl(value) {
 }
 
 function nextEpisodeLabel(episode) {
-  return `Stagione ${episode.season} Â· Episodio ${episode.episode}`;
+  if(episode.animeId||episode.anilistId)return "Episodio "+episode.episode;
+  return `Stagione ${episode.season} · Episodio ${episode.episode}`;
 }
 
 async function fetchEpisodeTitle(target) {
@@ -176,6 +177,9 @@ function openHome() {
     win: window, home, origin: HOME_ORIGIN, owner: () => completionOwner,
     isPlaying: () => Boolean(player), play: playLocal,
   });
+  const anime=require("./anime.cjs").install({
+    home,owner:()=>completionOwner,play:showPlayer,busy:()=>!!player||closingWindow,fromHome
+  });
   function playLocal(job) {
     showPlayer(null, job.position || undefined, {owner:job.target.owner, target:job.target}, job);
   }
@@ -227,7 +231,7 @@ function openHome() {
       const { response } = await dialog.showMessageBox(window, {
         type: "question",
         title: "VibraVid",
-        message: enable ? "Attivare Â«Cerca su VibraVidÂ» su questo PC?" : "Disattivare Â«Cerca su VibraVidÂ» su questo PC?",
+        message: enable ? "Attivare «Cerca su VibraVid» su questo PC?" : "Disattivare «Cerca su VibraVid» su questo PC?",
         buttons: [enable ? "Attiva" : "Disattiva", "Annulla"],
         defaultId: 0,
         cancelId: 1,
@@ -264,7 +268,7 @@ function openHome() {
       await shell.openExternal(`vibravid://${search}`);
     } catch (error) {
       if (!window.isDestroyed()) await dialog.showMessageBox(window, {
-        type: "error", title: "VibraVid", message: "Impossibile aprire VibraVid. Controlla che lâ€™app sia installata su questo PC.",
+        type: "error", title: "VibraVid", message: "Impossibile aprire VibraVid. Controlla che l’app sia installata su questo PC.",
       });
     }
   });
@@ -313,6 +317,7 @@ function openHome() {
     fromHome(event);
     setImmediate(syncWatched);
     completionOwner = typeof owner === "string" && owner.length > 0 && owner.length <= 128 ? owner : null;
+    anime.refresh();
     refreshActions();
   });
   ipcMain.handle("playback:finish-result", (event, id, result) => {
@@ -476,9 +481,19 @@ function openHome() {
       if (!["toggle", "skip", "seek", "mute", "volume", "tracks", "audio", "subtitles"].includes(command)) return;
       if (["skip", "seek", "volume"].includes(command) && !Number.isFinite(value)) return;
       if (["audio", "subtitles"].includes(command) && !Number.isInteger(value)) return;
+      const identity=completion?.tracking;
+      if(identity?.anime && command==="audio"){
+        if(!allowedCompletion() || completion.pendingNext || !cinema.state)return;
+        const chosen=anime.switchVersion(identity,value);
+        if(!chosen)return;
+        const restore={...cinema.state,startedFullscreen:cinema.startedFullscreen};
+        await closePlayer(false,true);
+        if(!window.isDestroyed()&&!closingWindow)anime.launch(chosen,restore);
+        return;
+      }
       const result = await playback.command(command, value);
       if (cinema?.view !== view || closingPlayer || contents.isDestroyed()) return;
-      if (command === "tracks") contents.send("cinema:tracks", result);
+      if (command === "tracks") contents.send("cinema:tracks", identity?.anime ? anime.playerChoices(identity,result) : result);
       else if (!result) useOriginalControls(true);
     });
     contents.once("render-process-gone", () => {
@@ -498,7 +513,7 @@ function openHome() {
       if (cinema?.view !== view || closingPlayer) return;
       cinema.ready = true;
       if (target?.kind === "tv") {
-        if(completion?.local && target.name) contents.send("cinema:episode-title",target.name);
+        if((target.animeId||target.anilistId||completion?.local) && target.name) contents.send("cinema:episode-title",target.name);
         else void fetchEpisodeTitle(target).then(title => {
           if (title && cinema?.view === view && !closingPlayer && !contents.isDestroyed()) {
             contents.send("cinema:episode-title", title);
@@ -532,6 +547,18 @@ function openHome() {
     if (!completion || closingPlayer || completion.requestId ||
         !allowedCompletion()) return;
     if (action === "/open" && !completion.saved) {
+      if (completion.tracking.anime) {
+        try {
+          anime.record(completion.tracking,0,true);
+          completion.saved=true;
+          playback.suspendSaving(true);
+        } catch {
+          completion.pendingNext=false;
+          completion.error=true;
+        }
+        refreshActions();
+        return;
+      }
       if (completion.local) {
         completion.saved=true;
         playback.suspendSaving(true);
@@ -564,7 +591,7 @@ function openHome() {
       }
       const next = completion.next;
       void closePlayer(false).then(() => {
-        if (!window.isDestroyed() && !closingWindow) next.local ? playLocal(next.local) : showPlayer(next.url, undefined, next.tracking);
+        if (!window.isDestroyed() && !closingWindow) next.tracking?.anime ? anime.launch(next) : next.local ? playLocal(next.local) : showPlayer(next.url, undefined, next.tracking);
       });
     }
   }
@@ -584,7 +611,7 @@ function openHome() {
     }
   }
 
-  function closePlayer(restoreFocus = true) {
+  function closePlayer(restoreFocus = true, switchingAudio = false) {
     if (!player) return Promise.resolve();
     if (!closingPlayer) {
       closingPlayer = playback.finish().finally(() => {
@@ -592,7 +619,7 @@ function openHome() {
         if (completion?.local) downloads.finish(restoreFocus && !closingWindow);
         completion = null;
         isVideoFullscreen = false;
-        if (cinema && !cinema.startedFullscreen && window.isFullScreen() && !closingWindow) window.setFullScreen(false);
+        if (!switchingAudio && cinema && !cinema.startedFullscreen && window.isFullScreen() && !closingWindow) window.setFullScreen(false);
         for (const view of [actions, backButton, cinema?.view, player].filter(Boolean)) {
           window.contentView.removeChildView(view);
           if (!view.webContents.isDestroyed()) view.webContents.close();
@@ -603,7 +630,10 @@ function openHome() {
         backButton = null;
         playback = null;
         closingPlayer = null;
-        if (restoreFocus && !home.isDestroyed()) home.focus();
+        if (restoreFocus && !home.isDestroyed()) {
+          home.focus();
+          if (!closingWindow) anime.refresh();
+        }
       });
     }
     return closingPlayer;
@@ -611,6 +641,9 @@ function openHome() {
 
   function handleKeys(event, input) {
     if (input.type !== "keyDown") return;
+    if(input.control && input.shift && input.code==="KeyA" && !player){
+      event.preventDefault();home.send("anime:navigate");return;
+    }
     if(input.control && input.code==="KeyJ" && !player){
       event.preventDefault();
       if(!input.isAutoRepeat)downloads.show();
@@ -643,11 +676,20 @@ function openHome() {
     } : webPreferences });
     const controlView = new WebContentsView({ webPreferences });
     player = videoView;
+    let startAnime=!!tracking?.anime;
+    if(startAnime){
+      const wc=videoView.webContents;
+      wc.on("dom-ready",()=>{
+        if(wc.getURL()!==url)return;
+        void wc.insertCSS('html:has(iframe[src^="https://vixcloud.cc/embed/"]),body:has(iframe[src^="https://vixcloud.cc/embed/"]){overflow:hidden!important;background:black!important}body *:has(iframe[src^="https://vixcloud.cc/embed/"]){transform:none!important;contain:none!important;filter:none!important;isolation:auto!important;z-index:auto!important;overflow:visible!important}iframe[src^="https://vixcloud.cc/embed/"]{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;z-index:2147483647!important;background:black!important}').catch(()=>{});
+      });
+    }
     backButton = controlView;
     watchToolbar(backButton);
     cinema = createCinema(tracking?.target);
+    if(tracking?.restore)cinema.startedFullscreen=tracking.restore.startedFullscreen;
     completion = tracking ? {
-      local, tracking, pendingNext: false, requestId: null, error: false, waiting: false, saved: Boolean(local?.watched), next: null,
+      local, tracking, pendingNext: false, requestId: null, error: false, waiting: false, saved: Boolean(local?.watched || tracking.anime && tracking.watched), next: null,
     } : null;
     playback = trackPlayback(player.webContents, {
       startAt,
@@ -664,10 +706,17 @@ function openHome() {
           completion.pendingNext = false;
         }
         if (player !== videoView || closingPlayer) return;
+        if(startAnime && state){
+          startAnime=false;
+          const restore=tracking.restore;
+          if(restore)void playback.command("volume",restore.muted?0:restore.volume).catch(()=>{});
+          if(state.paused!==Boolean(restore?.paused))void playback.command("toggle").catch(()=>{});
+        }
         cinema.state = state;
         syncCinema();
       },
       save: (identity, seconds) => {
+        if(identity.anime)return anime.record(identity,seconds,false);
         if (local) {
           downloads.save(local,seconds);
           if (!identity.owner || local.watched) return;
@@ -720,6 +769,12 @@ function openHome() {
           completion.next={local:following,tracking:{owner:following.target.owner,target:following.target}};
           refreshActions();
         }
+      } else if (tracking.anime) {
+        void anime.next(tracking).then(next=>{
+          if(completion!==current || closingPlayer || !next)return;
+          completion.next=next;
+          refreshActions();
+        }).catch(()=>{ /* No verified next episode in this language. */ });
       } else if (tracking.target.kind === "tv") {
         void fetchNextEpisode(tracking).then((next) => {
           if (completion !== current || closingPlayer || !next || completion.next) return;
@@ -785,7 +840,7 @@ function openHome() {
       downloads.show();
     }
   });
-  void loadPage(window, home, HOME, "Il sito di KitsuStream non Ã¨ raggiungibile. Controlla la connessione e riapri l'app.");
+  void loadPage(window, home, HOME, "Il sito di KitsuStream non è raggiungibile. Controlla la connessione e riapri l'app.");
 }
 
 app.commandLine.appendSwitch("enable-blink-features","AudioVideoTracks");

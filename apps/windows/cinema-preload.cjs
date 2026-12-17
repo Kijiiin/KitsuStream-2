@@ -117,7 +117,7 @@ window.addEventListener("DOMContentLoaded", () => {
     if (!actions) return;
     mark.disabled = actions.saved || actions.busy;
     mark.querySelector("span").textContent = actions.saved ? "Segnato come visto"
-      : actions.waiting ? "In attesaâ€¦" : actions.busy ? "Salvataggioâ€¦"
+      : actions.waiting ? "In attesa…" : actions.busy ? "Salvataggio…"
       : actions.error ? "Riprova il salvataggio" : "Segna come visto";
     next.disabled = actions.busy;
     next.title = actions.next;
@@ -135,7 +135,7 @@ window.addEventListener("DOMContentLoaded", () => {
     languages.setAttribute("aria-expanded", "true");
     for (const label of sheet.querySelectorAll("label")) label.hidden = true;
     byId("status").hidden = false;
-    byId("status").textContent = "Ricerca delle tracceâ€¦";
+    byId("status").textContent = "Ricerca delle tracce…";
     updateControls();
     send("tracks");
   };
@@ -157,8 +157,8 @@ window.addEventListener("DOMContentLoaded", () => {
     if (sheet.hidden) return;
     setTracks("audio", tracks?.audio, tracks?.audioIndex);
     setTracks("subtitles", tracks?.subtitles, tracks?.subtitleIndex);
-    byId("status").hidden = Boolean(tracks?.audio?.length || tracks?.subtitles?.length);
-    byId("status").textContent = "Per le tracce disponibili apri i comandi del player originale.";
+    byId("status").hidden = !tracks?.notice && Boolean(tracks?.audio?.length || tracks?.subtitles?.length);
+    byId("status").textContent = tracks?.notice || "Per le tracce disponibili apri i comandi del player originale.";
   });
 
   // Keep the first click pending so a double click can go fullscreen without pausing.

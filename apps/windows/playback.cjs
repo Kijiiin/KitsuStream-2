@@ -226,7 +226,7 @@ function trackPlayback(contents, { startAt, tracking, save, onNearEnd, onVideo, 
         return [];
       }
     }));
-    const minDuration = contents.getURL?.().startsWith("file:") ? 1 : tracking?.target.kind === "movie" ? 300 : 90;
+    const minDuration = contents.getURL?.().startsWith("file:") ? 1 : tracking?.anime ? 20 : tracking?.target.kind === "movie" ? 300 : 90;
     const candidates = reports.flat().filter((video) => Number.isFinite(video.duration) &&
       video.duration >= minDuration && Number.isFinite(video.seconds) && video.seconds >= 0);
     // Keep using the selected video while its frame and duration are stable.

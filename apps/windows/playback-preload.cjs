@@ -1,6 +1,21 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
 if (location.origin === "https://kitsu-stream-2.vercel.app") {
+  const anime = (cmd, args) => ipcRenderer.invoke("anime:request", cmd, args);
+  contextBridge.exposeInMainWorld("kitsuAnime", {
+    state: () => anime("state"),
+    media: (id,slug) => anime("media",{id,slug}),
+    episodes: (id,start) => anime("episodes",{id,start}),
+    legacy: ref => anime("legacy",{ref}),
+    watched: ({id,slug,n,lang,watched}) => anime("watched",{id,slug,n,lang,watched}),
+    play: ({id,slug,n,lang,start,video}) => anime("play",{id,slug,n,lang,start,video}),
+    onChange: listener => {
+      const notify = (_event, state) => listener(state);
+      ipcRenderer.on("anime:state",notify);
+      return () => ipcRenderer.removeListener("anime:state",notify);
+    },
+  });
+  ipcRenderer.on("anime:navigate",()=>document.querySelector('.header-inner .nav a[href="/anime"]')?.click());
   contextBridge.exposeInMainWorld("kitsuPlayback", {
     open: (request) => ipcRenderer.invoke("playback:open", request),
     read: (owner) => ipcRenderer.invoke("playback:read", owner),

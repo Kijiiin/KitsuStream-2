@@ -1,0 +1,2692 @@
+{
+  "animeGenres": [
+    {
+      "id": 1,
+      "name": "Azione"
+    },
+    {
+      "id": 2,
+      "name": "Avventura"
+    },
+    {
+      "id": 3,
+      "name": "Avanguardia"
+    },
+    {
+      "id": 4,
+      "name": "Boys Love"
+    },
+    {
+      "id": 5,
+      "name": "Commedia"
+    },
+    {
+      "id": 6,
+      "name": "Demoni"
+    },
+    {
+      "id": 7,
+      "name": "Drammatico"
+    },
+    {
+      "id": 8,
+      "name": "Ecchi"
+    },
+    {
+      "id": 9,
+      "name": "Fantasy"
+    },
+    {
+      "id": 10,
+      "name": "Giochi"
+    },
+    {
+      "id": 11,
+      "name": "Girls Love"
+    },
+    {
+      "id": 12,
+      "name": "Gore"
+    },
+    {
+      "id": 13,
+      "name": "Cucina"
+    },
+    {
+      "id": 14,
+      "name": "Harem"
+    },
+    {
+      "id": 15,
+      "name": "Hentai"
+    },
+    {
+      "id": 16,
+      "name": "Storico"
+    },
+    {
+      "id": 17,
+      "name": "Horror"
+    },
+    {
+      "id": 18,
+      "name": "Isekai"
+    },
+    {
+      "id": 19,
+      "name": "Josei"
+    },
+    {
+      "id": 20,
+      "name": "Bambini"
+    },
+    {
+      "id": 21,
+      "name": "Mahou Shoujo"
+    },
+    {
+      "id": 22,
+      "name": "Arti marziali"
+    },
+    {
+      "id": 23,
+      "name": "Mecha"
+    },
+    {
+      "id": 24,
+      "name": "Militare"
+    },
+    {
+      "id": 25,
+      "name": "Musica"
+    },
+    {
+      "id": 26,
+      "name": "Mistero"
+    },
+    {
+      "id": 27,
+      "name": "Parodia"
+    },
+    {
+      "id": 28,
+      "name": "Poliziesco"
+    },
+    {
+      "id": 29,
+      "name": "Psicologico"
+    },
+    {
+      "id": 30,
+      "name": "Corse"
+    },
+    {
+      "id": 31,
+      "name": "Reincarnazione"
+    },
+    {
+      "id": 32,
+      "name": "Romantico"
+    },
+    {
+      "id": 33,
+      "name": "Samurai"
+    },
+    {
+      "id": 34,
+      "name": "Scolastico"
+    },
+    {
+      "id": 35,
+      "name": "Fantascienza"
+    },
+    {
+      "id": 36,
+      "name": "Seinen"
+    },
+    {
+      "id": 37,
+      "name": "Shoujo"
+    },
+    {
+      "id": 38,
+      "name": "Shounen"
+    },
+    {
+      "id": 39,
+      "name": "Slice of Life"
+    },
+    {
+      "id": 40,
+      "name": "Spazio"
+    },
+    {
+      "id": 41,
+      "name": "Sport"
+    },
+    {
+      "id": 42,
+      "name": "Superpoteri"
+    },
+    {
+      "id": 43,
+      "name": "Soprannaturale"
+    },
+    {
+      "id": 44,
+      "name": "Sopravvivenza"
+    },
+    {
+      "id": 45,
+      "name": "Thriller"
+    },
+    {
+      "id": 46,
+      "name": "Vampiri"
+    }
+  ],
+  "animeStudios": [
+    {
+      "id": 305,
+      "name": "??"
+    },
+    {
+      "id": 453,
+      "name": "100studio"
+    },
+    {
+      "id": 209,
+      "name": "2:10 Animation"
+    },
+    {
+      "id": 402,
+      "name": "5 Inc."
+    },
+    {
+      "id": 20,
+      "name": "8-bit"
+    },
+    {
+      "id": 129,
+      "name": "8bit"
+    },
+    {
+      "id": 6,
+      "name": "A-1 Pictures"
+    },
+    {
+      "id": 346,
+      "name": "A-Real"
+    },
+    {
+      "id": 36,
+      "name": "A.C.G.T."
+    },
+    {
+      "id": 416,
+      "name": "ABJ COMPANY"
+    },
+    {
+      "id": 564,
+      "name": "Academy Productions"
+    },
+    {
+      "id": 204,
+      "name": "Acca effe"
+    },
+    {
+      "id": 164,
+      "name": "Actas"
+    },
+    {
+      "id": 538,
+      "name": "Aeonium"
+    },
+    {
+      "id": 59,
+      "name": "AIC"
+    },
+    {
+      "id": 127,
+      "name": "AIC A.S.T.A."
+    },
+    {
+      "id": 146,
+      "name": "AIC ASTA"
+    },
+    {
+      "id": 32,
+      "name": "AIC Build"
+    },
+    {
+      "id": 528,
+      "name": "AIC Classic"
+    },
+    {
+      "id": 498,
+      "name": "AIC Frontier"
+    },
+    {
+      "id": 28,
+      "name": "AIC Plus+"
+    },
+    {
+      "id": 52,
+      "name": "AIC Spirits"
+    },
+    {
+      "id": 594,
+      "name": "Aisle"
+    },
+    {
+      "id": 151,
+      "name": "Ajia-Do"
+    },
+    {
+      "id": 35,
+      "name": "Ajiado"
+    },
+    {
+      "id": 354,
+      "name": "Akatsuki"
+    },
+    {
+      "id": 234,
+      "name": "ALBACROW"
+    },
+    {
+      "id": 415,
+      "name": "Alfred Imageworks"
+    },
+    {
+      "id": 361,
+      "name": "Amber Film Works"
+    },
+    {
+      "id": 236,
+      "name": "An DerCen"
+    },
+    {
+      "id": 131,
+      "name": "Anima"
+    },
+    {
+      "id": 207,
+      "name": "Anima&Co."
+    },
+    {
+      "id": 524,
+      "name": "Animate"
+    },
+    {
+      "id": 413,
+      "name": "Animate Film"
+    },
+    {
+      "id": 140,
+      "name": "Animation Planet"
+    },
+    {
+      "id": 558,
+      "name": "animation studio42"
+    },
+    {
+      "id": 497,
+      "name": "Anpro"
+    },
+    {
+      "id": 375,
+      "name": "APPP"
+    },
+    {
+      "id": 325,
+      "name": "AQUA ARIS"
+    },
+    {
+      "id": 331,
+      "name": "ARECT"
+    },
+    {
+      "id": 482,
+      "name": "ark"
+    },
+    {
+      "id": 40,
+      "name": "Arms"
+    },
+    {
+      "id": 85,
+      "name": "Artland"
+    },
+    {
+      "id": 417,
+      "name": "Artmic"
+    },
+    {
+      "id": 97,
+      "name": "Arvo Animation"
+    },
+    {
+      "id": 200,
+      "name": "Asahi"
+    },
+    {
+      "id": 198,
+      "name": "Asahi Production"
+    },
+    {
+      "id": 189,
+      "name": "Ascension"
+    },
+    {
+      "id": 54,
+      "name": "Ashi Productions"
+    },
+    {
+      "id": 370,
+      "name": "ASK Animation Studio"
+    },
+    {
+      "id": 308,
+      "name": "Asmik Ace Entertainment"
+    },
+    {
+      "id": 43,
+      "name": "Asread"
+    },
+    {
+      "id": 369,
+      "name": "Asread / studio MOTHER"
+    },
+    {
+      "id": 323,
+      "name": "asread."
+    },
+    {
+      "id": 383,
+      "name": "Atelier Pontdarc"
+    },
+    {
+      "id": 326,
+      "name": "AtelierPontdarc"
+    },
+    {
+      "id": 588,
+      "name": "AtoriE"
+    },
+    {
+      "id": 593,
+      "name": "Atra"
+    },
+    {
+      "id": 566,
+      "name": "Aubec"
+    },
+    {
+      "id": 577,
+      "name": "Aura Studio"
+    },
+    {
+      "id": 69,
+      "name": "AXsiZ"
+    },
+    {
+      "id": 219,
+      "name": "B.CMAY PICTURES"
+    },
+    {
+      "id": 465,
+      "name": "B&T"
+    },
+    {
+      "id": 310,
+      "name": "Bakken Record"
+    },
+    {
+      "id": 595,
+      "name": "Bakkka"
+    },
+    {
+      "id": 157,
+      "name": "Bandai"
+    },
+    {
+      "id": 306,
+      "name": "Bandai Namco Games"
+    },
+    {
+      "id": 84,
+      "name": "Bandai Namco Pictures"
+    },
+    {
+      "id": 340,
+      "name": "Barnum Studio"
+    },
+    {
+      "id": 320,
+      "name": "Bee Media"
+    },
+    {
+      "id": 93,
+      "name": "Bee Train"
+    },
+    {
+      "id": 553,
+      "name": "BELLNOX FILMS"
+    },
+    {
+      "id": 571,
+      "name": "BENTEN Film"
+    },
+    {
+      "id": 53,
+      "name": "BeSTACK"
+    },
+    {
+      "id": 166,
+      "name": "Bibury"
+    },
+    {
+      "id": 388,
+      "name": "Bibury Animation CG"
+    },
+    {
+      "id": 294,
+      "name": "Bibury Animation Studios"
+    },
+    {
+      "id": 125,
+      "name": "Big Firebird Cultural Media"
+    },
+    {
+      "id": 552,
+      "name": "BigBigSun"
+    },
+    {
+      "id": 279,
+      "name": "BigFireBird Animation"
+    },
+    {
+      "id": 72,
+      "name": "BLADE"
+    },
+    {
+      "id": 235,
+      "name": "Blaze Studio"
+    },
+    {
+      "id": 434,
+      "name": "BloomZ"
+    },
+    {
+      "id": 4,
+      "name": "BONES"
+    },
+    {
+      "id": 477,
+      "name": "BONES FILM"
+    },
+    {
+      "id": 470,
+      "name": "BooKong Culture"
+    },
+    {
+      "id": 344,
+      "name": "Bouncy"
+    },
+    {
+      "id": 25,
+      "name": "Brain&#039;s Base"
+    },
+    {
+      "id": 122,
+      "name": "Bridge"
+    },
+    {
+      "id": 493,
+      "name": "Brio Animation"
+    },
+    {
+      "id": 244,
+      "name": "Buemon"
+    },
+    {
+      "id": 403,
+      "name": "BUG FILMS"
+    },
+    {
+      "id": 548,
+      "name": "Build Dream"
+    },
+    {
+      "id": 135,
+      "name": "C-Station"
+    },
+    {
+      "id": 90,
+      "name": "C2C"
+    },
+    {
+      "id": 585,
+      "name": "CALF"
+    },
+    {
+      "id": 300,
+      "name": "CANDY BOX"
+    },
+    {
+      "id": 250,
+      "name": "CG Year"
+    },
+    {
+      "id": 283,
+      "name": "Chaos Project"
+    },
+    {
+      "id": 227,
+      "name": "Children&#039;s Playground Entertainment"
+    },
+    {
+      "id": 570,
+      "name": "Circus Production"
+    },
+    {
+      "id": 343,
+      "name": "CLAP"
+    },
+    {
+      "id": 397,
+      "name": "CLOUDHEARTS"
+    },
+    {
+      "id": 14,
+      "name": "CloverWorks"
+    },
+    {
+      "id": 439,
+      "name": "CMC Media"
+    },
+    {
+      "id": 500,
+      "name": "Coco Cartoon"
+    },
+    {
+      "id": 112,
+      "name": "Colored Pencil Animation"
+    },
+    {
+      "id": 581,
+      "name": "Colored Pencil Animation Japan"
+    },
+    {
+      "id": 286,
+      "name": "Colored-Pencil Animation Design"
+    },
+    {
+      "id": 232,
+      "name": "CoMix Wave"
+    },
+    {
+      "id": 352,
+      "name": "CoMix Wave Films"
+    },
+    {
+      "id": 246,
+      "name": "Company Kamikaze Douga"
+    },
+    {
+      "id": 559,
+      "name": "CompTown"
+    },
+    {
+      "id": 77,
+      "name": "CONNECT"
+    },
+    {
+      "id": 309,
+      "name": "Cookie Jar Entertainment"
+    },
+    {
+      "id": 73,
+      "name": "Craftar"
+    },
+    {
+      "id": 521,
+      "name": "Creators Dot Com"
+    },
+    {
+      "id": 168,
+      "name": "Creators in Pack"
+    },
+    {
+      "id": 195,
+      "name": "Creators in Pack TOKYO"
+    },
+    {
+      "id": 572,
+      "name": "CUE"
+    },
+    {
+      "id": 78,
+      "name": "CygamesPictures"
+    },
+    {
+      "id": 579,
+      "name": "Cypic"
+    },
+    {
+      "id": 462,
+      "name": "D.A.S.T. Corporation"
+    },
+    {
+      "id": 505,
+      "name": "Dai-Ichi Douga"
+    },
+    {
+      "id": 147,
+      "name": "Dandelion Animation Studio"
+    },
+    {
+      "id": 265,
+      "name": "Darian Cartoon"
+    },
+    {
+      "id": 138,
+      "name": "Daume"
+    },
+    {
+      "id": 104,
+      "name": "David Production"
+    },
+    {
+      "id": 251,
+      "name": "Dawn Picture"
+    },
+    {
+      "id": 494,
+      "name": "DAX Production"
+    },
+    {
+      "id": 269,
+      "name": "Digital Frontier"
+    },
+    {
+      "id": 406,
+      "name": "Digital Network Animation"
+    },
+    {
+      "id": 22,
+      "name": "diomedéa"
+    },
+    {
+      "id": 478,
+      "name": "Djinn Power"
+    },
+    {
+      "id": 156,
+      "name": "DLE"
+    },
+    {
+      "id": 288,
+      "name": "DMM pictures"
+    },
+    {
+      "id": 314,
+      "name": "DMM.futureworks"
+    },
+    {
+      "id": 41,
+      "name": "Doga Kobo"
+    },
+    {
+      "id": 311,
+      "name": "domerica"
+    },
+    {
+      "id": 598,
+      "name": "Dongwoo A&E"
+    },
+    {
+      "id": 213,
+      "name": "Dongwoo Animation"
+    },
+    {
+      "id": 536,
+      "name": "Dou-Raku"
+    },
+    {
+      "id": 142,
+      "name": "DR Movie"
+    },
+    {
+      "id": 281,
+      "name": "DRAWIZ"
+    },
+    {
+      "id": 206,
+      "name": "Drive"
+    },
+    {
+      "id": 194,
+      "name": "drop"
+    },
+    {
+      "id": 533,
+      "name": "DropWave"
+    },
+    {
+      "id": 542,
+      "name": "dwarf"
+    },
+    {
+      "id": 230,
+      "name": "Dynamo Pictures"
+    },
+    {
+      "id": 184,
+      "name": "E&G Films"
+    },
+    {
+      "id": 435,
+      "name": "E&H Production"
+    },
+    {
+      "id": 441,
+      "name": "East Fish Studio"
+    },
+    {
+      "id": 440,
+      "name": "Eiken"
+    },
+    {
+      "id": 161,
+      "name": "EKACHI EPILKA"
+    },
+    {
+      "id": 589,
+      "name": "Electric Circus"
+    },
+    {
+      "id": 544,
+      "name": "ElectromagneticWave"
+    },
+    {
+      "id": 452,
+      "name": "Elias"
+    },
+    {
+      "id": 591,
+      "name": "Ellipse Animation"
+    },
+    {
+      "id": 79,
+      "name": "EMT Squared"
+    },
+    {
+      "id": 155,
+      "name": "Encourage Films"
+    },
+    {
+      "id": 203,
+      "name": "ENGI"
+    },
+    {
+      "id": 471,
+      "name": "ENISHIYA"
+    },
+    {
+      "id": 474,
+      "name": "EOTA"
+    },
+    {
+      "id": 421,
+      "name": "evg"
+    },
+    {
+      "id": 66,
+      "name": "Ezo’la"
+    },
+    {
+      "id": 463,
+      "name": "Fantasier Animation"
+    },
+    {
+      "id": 144,
+      "name": "Fanworks"
+    },
+    {
+      "id": 182,
+      "name": "Fanworks. Imagineer"
+    },
+    {
+      "id": 34,
+      "name": "feel."
+    },
+    {
+      "id": 183,
+      "name": "Felix Film"
+    },
+    {
+      "id": 348,
+      "name": "Fenz"
+    },
+    {
+      "id": 330,
+      "name": "FLAGSHIP LINE"
+    },
+    {
+      "id": 365,
+      "name": "Flat Studio"
+    },
+    {
+      "id": 105,
+      "name": "Foch"
+    },
+    {
+      "id": 149,
+      "name": "Fortes"
+    },
+    {
+      "id": 113,
+      "name": "Frederator Studios"
+    },
+    {
+      "id": 443,
+      "name": "Front Line"
+    },
+    {
+      "id": 399,
+      "name": "Frontier Works"
+    },
+    {
+      "id": 429,
+      "name": "Fugaku"
+    },
+    {
+      "id": 65,
+      "name": "Fuji TV"
+    },
+    {
+      "id": 304,
+      "name": "Funimation"
+    },
+    {
+      "id": 153,
+      "name": "G-angle"
+    },
+    {
+      "id": 60,
+      "name": "G.CMay Animation & Film"
+    },
+    {
+      "id": 490,
+      "name": "G&G Entertainment"
+    },
+    {
+      "id": 556,
+      "name": "GA-CREW"
+    },
+    {
+      "id": 107,
+      "name": "Gaina"
+    },
+    {
+      "id": 134,
+      "name": "Gainax"
+    },
+    {
+      "id": 202,
+      "name": "GAINAX Kyoto"
+    },
+    {
+      "id": 181,
+      "name": "Gallop"
+    },
+    {
+      "id": 427,
+      "name": "GARDEN"
+    },
+    {
+      "id": 252,
+      "name": "GARDEN LODGE"
+    },
+    {
+      "id": 464,
+      "name": "Gathering"
+    },
+    {
+      "id": 64,
+      "name": "Geek Toys"
+    },
+    {
+      "id": 404,
+      "name": "GEEKTOYS"
+    },
+    {
+      "id": 405,
+      "name": "Gekkou"
+    },
+    {
+      "id": 378,
+      "name": "GEMBA"
+    },
+    {
+      "id": 108,
+      "name": "Genco"
+    },
+    {
+      "id": 141,
+      "name": "Geno Studio"
+    },
+    {
+      "id": 590,
+      "name": "GeyeG Pictures"
+    },
+    {
+      "id": 333,
+      "name": "GIFTanimation"
+    },
+    {
+      "id": 567,
+      "name": "Ginga Teikoku"
+    },
+    {
+      "id": 271,
+      "name": "Ginga Ya"
+    },
+    {
+      "id": 100,
+      "name": "GoHands"
+    },
+    {
+      "id": 68,
+      "name": "GONZO"
+    },
+    {
+      "id": 92,
+      "name": "Graphinica"
+    },
+    {
+      "id": 394,
+      "name": "Gravity Well"
+    },
+    {
+      "id": 599,
+      "name": "Green Box"
+    },
+    {
+      "id": 291,
+      "name": "Green Monster Team"
+    },
+    {
+      "id": 224,
+      "name": "GRIZZLY"
+    },
+    {
+      "id": 171,
+      "name": "Group TAC"
+    },
+    {
+      "id": 160,
+      "name": "Hal Film Maker"
+    },
+    {
+      "id": 121,
+      "name": "Haoliners Animation"
+    },
+    {
+      "id": 165,
+      "name": "Haoliners Animation League"
+    },
+    {
+      "id": 173,
+      "name": "Haruko Kumota"
+    },
+    {
+      "id": 366,
+      "name": "Hayabusa Film"
+    },
+    {
+      "id": 520,
+      "name": "Heart & Soul Animation"
+    },
+    {
+      "id": 568,
+      "name": "Hero Communication"
+    },
+    {
+      "id": 600,
+      "name": "HEVN STAGE"
+    },
+    {
+      "id": 391,
+      "name": "HMCH"
+    },
+    {
+      "id": 76,
+      "name": "Hoods Entertainment"
+    },
+    {
+      "id": 363,
+      "name": "HORNETS"
+    },
+    {
+      "id": 277,
+      "name": "Hot Zipang"
+    },
+    {
+      "id": 398,
+      "name": "Hotline"
+    },
+    {
+      "id": 401,
+      "name": "HuaMei Animation"
+    },
+    {
+      "id": 513,
+      "name": "I.G Zwei"
+    },
+    {
+      "id": 264,
+      "name": "Ichi Co. Ltd."
+    },
+    {
+      "id": 133,
+      "name": "ILCA"
+    },
+    {
+      "id": 534,
+      "name": "Imageworks Studio"
+    },
+    {
+      "id": 575,
+      "name": "Imagica Imageworks"
+    },
+    {
+      "id": 454,
+      "name": "Imagica Infos"
+    },
+    {
+      "id": 292,
+      "name": "IMAGICA Lab."
+    },
+    {
+      "id": 167,
+      "name": "Imagin"
+    },
+    {
+      "id": 145,
+      "name": "Imagineer"
+    },
+    {
+      "id": 336,
+      "name": "Indivision"
+    },
+    {
+      "id": 317,
+      "name": "Irawias"
+    },
+    {
+      "id": 24,
+      "name": "J.C. Staff"
+    },
+    {
+      "id": 44,
+      "name": "J.C.Staff"
+    },
+    {
+      "id": 488,
+      "name": "Jinni&#039;s Animation Studios"
+    },
+    {
+      "id": 186,
+      "name": "JM animation"
+    },
+    {
+      "id": 368,
+      "name": "Jumondo"
+    },
+    {
+      "id": 420,
+      "name": "Jumondou"
+    },
+    {
+      "id": 379,
+      "name": "Jumonji"
+    },
+    {
+      "id": 573,
+      "name": "JUVENAGE"
+    },
+    {
+      "id": 492,
+      "name": "Kachidoki Studio"
+    },
+    {
+      "id": 510,
+      "name": "Kachigarasu"
+    },
+    {
+      "id": 71,
+      "name": "Kamikaze Douga"
+    },
+    {
+      "id": 569,
+      "name": "Kaname Production"
+    },
+    {
+      "id": 489,
+      "name": "Karaku"
+    },
+    {
+      "id": 324,
+      "name": "Khara"
+    },
+    {
+      "id": 350,
+      "name": "Kigumi"
+    },
+    {
+      "id": 42,
+      "name": "Kinema Citrus"
+    },
+    {
+      "id": 541,
+      "name": "KIO STUDIO"
+    },
+    {
+      "id": 152,
+      "name": "Kitty Film"
+    },
+    {
+      "id": 266,
+      "name": "Kitty Films"
+    },
+    {
+      "id": 296,
+      "name": "KJJ Animation"
+    },
+    {
+      "id": 217,
+      "name": "Knack Productions"
+    },
+    {
+      "id": 359,
+      "name": "Kokusai Eigasha"
+    },
+    {
+      "id": 519,
+      "name": "KONAMI animation"
+    },
+    {
+      "id": 523,
+      "name": "KSS"
+    },
+    {
+      "id": 419,
+      "name": "Kungfufrog Animation"
+    },
+    {
+      "id": 12,
+      "name": "Kyoto Animation"
+    },
+    {
+      "id": 476,
+      "name": "Kyotoma"
+    },
+    {
+      "id": 260,
+      "name": "l-a-unch・BOX Studio elle"
+    },
+    {
+      "id": 512,
+      "name": "L² Studio"
+    },
+    {
+      "id": 592,
+      "name": "La Chouette Compagnie"
+    },
+    {
+      "id": 526,
+      "name": "Laftel"
+    },
+    {
+      "id": 124,
+      "name": "LandQ studios"
+    },
+    {
+      "id": 180,
+      "name": "Lantis"
+    },
+    {
+      "id": 355,
+      "name": "Lapin Track"
+    },
+    {
+      "id": 172,
+      "name": "Larx Entertainment"
+    },
+    {
+      "id": 56,
+      "name": "Lay-duce"
+    },
+    {
+      "id": 31,
+      "name": "Lerche"
+    },
+    {
+      "id": 82,
+      "name": "Lesprit"
+    },
+    {
+      "id": 302,
+      "name": "LEVELS"
+    },
+    {
+      "id": 220,
+      "name": "LICO"
+    },
+    {
+      "id": 345,
+      "name": "Lide"
+    },
+    {
+      "id": 18,
+      "name": "LIDENFILMS"
+    },
+    {
+      "id": 332,
+      "name": "LIDENFILMS Kyoto Studio"
+    },
+    {
+      "id": 284,
+      "name": "Life Work"
+    },
+    {
+      "id": 531,
+      "name": "Light Chaser Animation"
+    },
+    {
+      "id": 225,
+      "name": "Lilix"
+    },
+    {
+      "id": 295,
+      "name": "Lingsanwu Animation"
+    },
+    {
+      "id": 511,
+      "name": "LinQ"
+    },
+    {
+      "id": 460,
+      "name": "Live2D Creative Studio"
+    },
+    {
+      "id": 518,
+      "name": "Liyu Culture"
+    },
+    {
+      "id": 247,
+      "name": "LMD"
+    },
+    {
+      "id": 158,
+      "name": "M.S.C"
+    },
+    {
+      "id": 9,
+      "name": "MADHOUSE"
+    },
+    {
+      "id": 208,
+      "name": "Magic Bus"
+    },
+    {
+      "id": 148,
+      "name": "Maho Film"
+    },
+    {
+      "id": 428,
+      "name": "Makaria"
+    },
+    {
+      "id": 450,
+      "name": "MANAA ANIMATION"
+    },
+    {
+      "id": 58,
+      "name": "Manglobe"
+    },
+    {
+      "id": 45,
+      "name": "MAPPA"
+    },
+    {
+      "id": 210,
+      "name": "Marvy Jack"
+    },
+    {
+      "id": 384,
+      "name": "MASTER LIGHTS"
+    },
+    {
+      "id": 468,
+      "name": "miHoYo Anime"
+    },
+    {
+      "id": 358,
+      "name": "Mili Pictures"
+    },
+    {
+      "id": 101,
+      "name": "Millepensee"
+    },
+    {
+      "id": 437,
+      "name": "Minami Machi Bugyousho"
+    },
+    {
+      "id": 479,
+      "name": "Mippei Eigeki Kiryuukan"
+    },
+    {
+      "id": 315,
+      "name": "MMT"
+    },
+    {
+      "id": 459,
+      "name": "monofilmo"
+    },
+    {
+      "id": 527,
+      "name": "Mook Animation"
+    },
+    {
+      "id": 117,
+      "name": "Mua Film"
+    },
+    {
+      "id": 190,
+      "name": "Mushi Production"
+    },
+    {
+      "id": 307,
+      "name": "Namco Pictures"
+    },
+    {
+      "id": 499,
+      "name": "Namu Animation"
+    },
+    {
+      "id": 211,
+      "name": "NAS"
+    },
+    {
+      "id": 48,
+      "name": "NAZ"
+    },
+    {
+      "id": 377,
+      "name": "Netflix"
+    },
+    {
+      "id": 431,
+      "name": "Netflix Animation"
+    },
+    {
+      "id": 584,
+      "name": "NEWON"
+    },
+    {
+      "id": 95,
+      "name": "Nexus"
+    },
+    {
+      "id": 233,
+      "name": "NHK"
+    },
+    {
+      "id": 389,
+      "name": "Nice Boat Animation"
+    },
+    {
+      "id": 580,
+      "name": "NICHICALINE"
+    },
+    {
+      "id": 176,
+      "name": "Nickelodeon Animation Studio"
+    },
+    {
+      "id": 301,
+      "name": "Nihon Ad Systems"
+    },
+    {
+      "id": 110,
+      "name": "Nippon Animation"
+    },
+    {
+      "id": 174,
+      "name": "Nomad"
+    },
+    {
+      "id": 103,
+      "name": "NUT"
+    },
+    {
+      "id": 561,
+      "name": "Nyan Pollution-ω-"
+    },
+    {
+      "id": 563,
+      "name": "Office Academy"
+    },
+    {
+      "id": 446,
+      "name": "office DCI"
+    },
+    {
+      "id": 503,
+      "name": "Oh! Production"
+    },
+    {
+      "id": 297,
+      "name": "Okuruto Noboru"
+    },
+    {
+      "id": 61,
+      "name": "OLM"
+    },
+    {
+      "id": 353,
+      "name": "OLM Team Yoshioka"
+    },
+    {
+      "id": 487,
+      "name": "Opera House"
+    },
+    {
+      "id": 38,
+      "name": "Orange"
+    },
+    {
+      "id": 179,
+      "name": "Ordet"
+    },
+    {
+      "id": 574,
+      "name": "ORENDA"
+    },
+    {
+      "id": 191,
+      "name": "Oriental Light and Magic"
+    },
+    {
+      "id": 586,
+      "name": "OUTLINE"
+    },
+    {
+      "id": 444,
+      "name": "Oxybot"
+    },
+    {
+      "id": 351,
+      "name": "OZ"
+    },
+    {
+      "id": 10,
+      "name": "P.A. Works"
+    },
+    {
+      "id": 509,
+      "name": "P.A.WORKS"
+    },
+    {
+      "id": 312,
+      "name": "P.I.C.S."
+    },
+    {
+      "id": 150,
+      "name": "Palm Studio"
+    },
+    {
+      "id": 422,
+      "name": "Panda Tower Studio"
+    },
+    {
+      "id": 120,
+      "name": "Pandanium"
+    },
+    {
+      "id": 335,
+      "name": "Paper Plane Animation Studio"
+    },
+    {
+      "id": 11,
+      "name": "Passione"
+    },
+    {
+      "id": 192,
+      "name": "Pastel"
+    },
+    {
+      "id": 550,
+      "name": "Pb Animation"
+    },
+    {
+      "id": 387,
+      "name": "Pb Animation Co. Ltd."
+    },
+    {
+      "id": 285,
+      "name": "Peak Hunt"
+    },
+    {
+      "id": 445,
+      "name": "Phantom"
+    },
+    {
+      "id": 504,
+      "name": "Phoenix Entertainment"
+    },
+    {
+      "id": 278,
+      "name": "Picture Magic"
+    },
+    {
+      "id": 381,
+      "name": "Pierrot"
+    },
+    {
+      "id": 467,
+      "name": "PIERROT FILMS"
+    },
+    {
+      "id": 328,
+      "name": "Pierrot Plus"
+    },
+    {
+      "id": 15,
+      "name": "PINE JAM"
+    },
+    {
+      "id": 537,
+      "name": "Pioneer LDC"
+    },
+    {
+      "id": 385,
+      "name": "Planet"
+    },
+    {
+      "id": 98,
+      "name": "Platinum Vision"
+    },
+    {
+      "id": 228,
+      "name": "Plum"
+    },
+    {
+      "id": 86,
+      "name": "POLYGON PICTURES"
+    },
+    {
+      "id": 249,
+      "name": "Pony Canyon"
+    },
+    {
+      "id": 114,
+      "name": "Powerhouse Animation Studios"
+    },
+    {
+      "id": 226,
+      "name": "PRA"
+    },
+    {
+      "id": 407,
+      "name": "Primastea"
+    },
+    {
+      "id": 221,
+      "name": "PrimeTime"
+    },
+    {
+      "id": 449,
+      "name": "Production +h"
+    },
+    {
+      "id": 357,
+      "name": "Production +h."
+    },
+    {
+      "id": 111,
+      "name": "production doA"
+    },
+    {
+      "id": 16,
+      "name": "Production I.G"
+    },
+    {
+      "id": 261,
+      "name": "Production I.G NUT Revoroot"
+    },
+    {
+      "id": 262,
+      "name": "Production I.G Signal.MD"
+    },
+    {
+      "id": 30,
+      "name": "Production IMS"
+    },
+    {
+      "id": 303,
+      "name": "Production Reed"
+    },
+    {
+      "id": 201,
+      "name": "Production Success"
+    },
+    {
+      "id": 116,
+      "name": "Project 51 Productions"
+    },
+    {
+      "id": 102,
+      "name": "Project No.9"
+    },
+    {
+      "id": 130,
+      "name": "project No.9 A-Real"
+    },
+    {
+      "id": 448,
+      "name": "Public & Basic"
+    },
+    {
+      "id": 83,
+      "name": "Purple Cow Studio Japan"
+    },
+    {
+      "id": 362,
+      "name": "Qiying Animation"
+    },
+    {
+      "id": 560,
+      "name": "Qiyuan Yinghua"
+    },
+    {
+      "id": 551,
+      "name": "QPOLA Corp."
+    },
+    {
+      "id": 349,
+      "name": "Quad"
+    },
+    {
+      "id": 199,
+      "name": "Qualia Animation"
+    },
+    {
+      "id": 316,
+      "name": "Qubic Pictures"
+    },
+    {
+      "id": 554,
+      "name": "Qzil.la"
+    },
+    {
+      "id": 411,
+      "name": "Rabbit Gate"
+    },
+    {
+      "id": 175,
+      "name": "Radix"
+    },
+    {
+      "id": 562,
+      "name": "Raiose"
+    },
+    {
+      "id": 409,
+      "name": "Red Dog Culture House"
+    },
+    {
+      "id": 395,
+      "name": "Remic"
+    },
+    {
+      "id": 212,
+      "name": "Revoroot"
+    },
+    {
+      "id": 473,
+      "name": "RiFF Animation Studio"
+    },
+    {
+      "id": 185,
+      "name": "Rising Force"
+    },
+    {
+      "id": 557,
+      "name": "Rock&#039;n Roll Mountain"
+    },
+    {
+      "id": 451,
+      "name": "ROLL2"
+    },
+    {
+      "id": 256,
+      "name": "Ruo Hong Culture"
+    },
+    {
+      "id": 118,
+      "name": "S-Wood"
+    },
+    {
+      "id": 529,
+      "name": "S.o.K"
+    },
+    {
+      "id": 412,
+      "name": "Saber Project"
+    },
+    {
+      "id": 67,
+      "name": "Saetta"
+    },
+    {
+      "id": 390,
+      "name": "Samsara Animation Studio"
+    },
+    {
+      "id": 522,
+      "name": "Sanrio"
+    },
+    {
+      "id": 177,
+      "name": "SANZIGEN"
+    },
+    {
+      "id": 525,
+      "name": "Sasayuri"
+    },
+    {
+      "id": 57,
+      "name": "Satelight"
+    },
+    {
+      "id": 170,
+      "name": "Science SARU"
+    },
+    {
+      "id": 438,
+      "name": "Sconosciuto"
+    },
+    {
+      "id": 364,
+      "name": "Scooter Films"
+    },
+    {
+      "id": 205,
+      "name": "Sega Games"
+    },
+    {
+      "id": 49,
+      "name": "Seven"
+    },
+    {
+      "id": 46,
+      "name": "Seven Arcs"
+    },
+    {
+      "id": 109,
+      "name": "Seven Arcs Pictures"
+    },
+    {
+      "id": 239,
+      "name": "Seven Stone Entertainment"
+    },
+    {
+      "id": 17,
+      "name": "Shaft"
+    },
+    {
+      "id": 327,
+      "name": "Shanghai Foch Film and TV Culture Investment"
+    },
+    {
+      "id": 238,
+      "name": "Shanghai Foch Film Culture Investment"
+    },
+    {
+      "id": 115,
+      "name": "Shankar Animation"
+    },
+    {
+      "id": 255,
+      "name": "Sharefun Studio"
+    },
+    {
+      "id": 514,
+      "name": "Shengying Animation"
+    },
+    {
+      "id": 547,
+      "name": "Shenman Entertainment"
+    },
+    {
+      "id": 162,
+      "name": "Shin-Ei Animation"
+    },
+    {
+      "id": 447,
+      "name": "Shinkuukan"
+    },
+    {
+      "id": 218,
+      "name": "Shirogumi"
+    },
+    {
+      "id": 532,
+      "name": "Shogakukan Music & Digital Entertainment"
+    },
+    {
+      "id": 88,
+      "name": "Shogakukan-Shueisha Productions"
+    },
+    {
+      "id": 19,
+      "name": "Shuka"
+    },
+    {
+      "id": 128,
+      "name": "Signal.MD"
+    },
+    {
+      "id": 270,
+      "name": "Silver"
+    },
+    {
+      "id": 248,
+      "name": "SILVER LINK"
+    },
+    {
+      "id": 27,
+      "name": "SILVER LINK."
+    },
+    {
+      "id": 400,
+      "name": "Slash"
+    },
+    {
+      "id": 313,
+      "name": "Soft Garage"
+    },
+    {
+      "id": 508,
+      "name": "Soigne"
+    },
+    {
+      "id": 337,
+      "name": "Sola Digital Arts"
+    },
+    {
+      "id": 475,
+      "name": "Sola Entertainment"
+    },
+    {
+      "id": 530,
+      "name": "Sotsu"
+    },
+    {
+      "id": 245,
+      "name": "Space Neko"
+    },
+    {
+      "id": 321,
+      "name": "Space Neko Company"
+    },
+    {
+      "id": 543,
+      "name": "Sparkly Key Animation"
+    },
+    {
+      "id": 382,
+      "name": "Staple Entertainment"
+    },
+    {
+      "id": 496,
+      "name": "STEVE N&#039; STEVEN"
+    },
+    {
+      "id": 539,
+      "name": "Stingray"
+    },
+    {
+      "id": 37,
+      "name": "Studio 3Hz"
+    },
+    {
+      "id": 187,
+      "name": "Studio 4°C"
+    },
+    {
+      "id": 87,
+      "name": "studio A-CAT"
+    },
+    {
+      "id": 169,
+      "name": "Studio Animal"
+    },
+    {
+      "id": 293,
+      "name": "Studio Bind"
+    },
+    {
+      "id": 136,
+      "name": "Studio Blanc"
+    },
+    {
+      "id": 582,
+      "name": "Studio CANDY BOX"
+    },
+    {
+      "id": 253,
+      "name": "Studio Chizu"
+    },
+    {
+      "id": 237,
+      "name": "Studio Colorido"
+    },
+    {
+      "id": 143,
+      "name": "Studio Comet"
+    },
+    {
+      "id": 506,
+      "name": "Studio Dadashow"
+    },
+    {
+      "id": 342,
+      "name": "Studio Daisy"
+    },
+    {
+      "id": 29,
+      "name": "Studio DEEN"
+    },
+    {
+      "id": 472,
+      "name": "Studio Durian"
+    },
+    {
+      "id": 583,
+      "name": "STUDIO EEK"
+    },
+    {
+      "id": 408,
+      "name": "Studio elle"
+    },
+    {
+      "id": 196,
+      "name": "Studio Fantasia"
+    },
+    {
+      "id": 274,
+      "name": "Studio Flad"
+    },
+    {
+      "id": 243,
+      "name": "Studio Flag"
+    },
+    {
+      "id": 63,
+      "name": "Studio Gallop"
+    },
+    {
+      "id": 545,
+      "name": "Studio Gazelle"
+    },
+    {
+      "id": 74,
+      "name": "Studio Ghibli"
+    },
+    {
+      "id": 139,
+      "name": "Studio Gokumi"
+    },
+    {
+      "id": 576,
+      "name": "Studio Harutonari"
+    },
+    {
+      "id": 132,
+      "name": "Studio Hibari"
+    },
+    {
+      "id": 154,
+      "name": "Studio Hokiboshi"
+    },
+    {
+      "id": 229,
+      "name": "Studio Houkiboshi"
+    },
+    {
+      "id": 240,
+      "name": "Studio Jack"
+    },
+    {
+      "id": 334,
+      "name": "Studio Jemi"
+    },
+    {
+      "id": 372,
+      "name": "Studio Junio"
+    },
+    {
+      "id": 339,
+      "name": "Studio Kafka"
+    },
+    {
+      "id": 272,
+      "name": "Studio KAI"
+    },
+    {
+      "id": 495,
+      "name": "Studio KeepFire"
+    },
+    {
+      "id": 263,
+      "name": "Studio Khara"
+    },
+    {
+      "id": 461,
+      "name": "Studio Kikan"
+    },
+    {
+      "id": 360,
+      "name": "Studio Kyuuma"
+    },
+    {
+      "id": 159,
+      "name": "Studio LAN"
+    },
+    {
+      "id": 501,
+      "name": "studio LEO"
+    },
+    {
+      "id": 546,
+      "name": "Studio Lings"
+    },
+    {
+      "id": 374,
+      "name": "Studio Live"
+    },
+    {
+      "id": 423,
+      "name": "Studio M2"
+    },
+    {
+      "id": 549,
+      "name": "studio maf"
+    },
+    {
+      "id": 430,
+      "name": "Studio Massket"
+    },
+    {
+      "id": 197,
+      "name": "Studio Matrix"
+    },
+    {
+      "id": 392,
+      "name": "Studio Mir"
+    },
+    {
+      "id": 356,
+      "name": "studio MOTHER"
+    },
+    {
+      "id": 458,
+      "name": "Studio N"
+    },
+    {
+      "id": 457,
+      "name": "Studio Nanahoshi"
+    },
+    {
+      "id": 329,
+      "name": "Studio Palette"
+    },
+    {
+      "id": 8,
+      "name": "Studio Pierrot"
+    },
+    {
+      "id": 367,
+      "name": "Studio Pierrot - Studio Signpost"
+    },
+    {
+      "id": 432,
+      "name": "STUDIO POLON"
+    },
+    {
+      "id": 273,
+      "name": "Studio Ponoc"
+    },
+    {
+      "id": 99,
+      "name": "Studio PuYUKAI"
+    },
+    {
+      "id": 338,
+      "name": "Studio Rikka"
+    },
+    {
+      "id": 123,
+      "name": "Studio Saki Makura"
+    },
+    {
+      "id": 39,
+      "name": "Studio Shuka"
+    },
+    {
+      "id": 275,
+      "name": "Studio Sign"
+    },
+    {
+      "id": 578,
+      "name": "Studio Signal"
+    },
+    {
+      "id": 26,
+      "name": "Studio Signpost"
+    },
+    {
+      "id": 96,
+      "name": "Studio Silver"
+    },
+    {
+      "id": 70,
+      "name": "Studio VOLN"
+    },
+    {
+      "id": 540,
+      "name": "Studio Zero"
+    },
+    {
+      "id": 254,
+      "name": "Studio! Cucuri"
+    },
+    {
+      "id": 163,
+      "name": "Studios 8-bit"
+    },
+    {
+      "id": 424,
+      "name": "Sublimation"
+    },
+    {
+      "id": 318,
+      "name": "Success Corp."
+    },
+    {
+      "id": 587,
+      "name": "Suiseisha"
+    },
+    {
+      "id": 517,
+      "name": "Sunflowers"
+    },
+    {
+      "id": 21,
+      "name": "Sunrise"
+    },
+    {
+      "id": 287,
+      "name": "Sunrise Beyond"
+    },
+    {
+      "id": 193,
+      "name": "SynergySP"
+    },
+    {
+      "id": 257,
+      "name": "Takahashi Studio"
+    },
+    {
+      "id": 47,
+      "name": "Tatsunoko Production"
+    },
+    {
+      "id": 137,
+      "name": "Tatsunoko Production Purple Cow Studio Japan"
+    },
+    {
+      "id": 119,
+      "name": "Team Crimson"
+    },
+    {
+      "id": 442,
+      "name": "Team OneOne"
+    },
+    {
+      "id": 486,
+      "name": "Team YokkyuFuman"
+    },
+    {
+      "id": 94,
+      "name": "Tear-Studio"
+    },
+    {
+      "id": 507,
+      "name": "Teddy"
+    },
+    {
+      "id": 91,
+      "name": "Telecom Animation Film"
+    },
+    {
+      "id": 347,
+      "name": "Tencent Penguin Pictures"
+    },
+    {
+      "id": 75,
+      "name": "Tezuka Productions"
+    },
+    {
+      "id": 214,
+      "name": "The Answer Studio"
+    },
+    {
+      "id": 376,
+      "name": "Think Corporation"
+    },
+    {
+      "id": 516,
+      "name": "Thunder River"
+    },
+    {
+      "id": 276,
+      "name": "Thundray"
+    },
+    {
+      "id": 410,
+      "name": "Thymos Media"
+    },
+    {
+      "id": 466,
+      "name": "TIA"
+    },
+    {
+      "id": 23,
+      "name": "TMS Entertainment"
+    },
+    {
+      "id": 50,
+      "name": "TNK"
+    },
+    {
+      "id": 3,
+      "name": "Toei Animation"
+    },
+    {
+      "id": 480,
+      "name": "Toei Video"
+    },
+    {
+      "id": 426,
+      "name": "TOHO animation STUDIO"
+    },
+    {
+      "id": 81,
+      "name": "Toho Company"
+    },
+    {
+      "id": 282,
+      "name": "Toho Interactive Animation"
+    },
+    {
+      "id": 565,
+      "name": "Tokyo Douga"
+    },
+    {
+      "id": 222,
+      "name": "Tokyo Kids"
+    },
+    {
+      "id": 502,
+      "name": "Tokyo Movie"
+    },
+    {
+      "id": 126,
+      "name": "Tokyo Movie Shinsha"
+    },
+    {
+      "id": 483,
+      "name": "Tomason"
+    },
+    {
+      "id": 485,
+      "name": "Tomovies"
+    },
+    {
+      "id": 555,
+      "name": "Toon Harbor Works"
+    },
+    {
+      "id": 396,
+      "name": "Topcraft"
+    },
+    {
+      "id": 436,
+      "name": "Trans Arts"
+    },
+    {
+      "id": 290,
+      "name": "Tri-Slash"
+    },
+    {
+      "id": 267,
+      "name": "Triangle Staff"
+    },
+    {
+      "id": 178,
+      "name": "TriF studio"
+    },
+    {
+      "id": 13,
+      "name": "Trigger"
+    },
+    {
+      "id": 393,
+      "name": "Trinet Entertainment"
+    },
+    {
+      "id": 7,
+      "name": "TROYCA"
+    },
+    {
+      "id": 373,
+      "name": "Tsuchida Productions"
+    },
+    {
+      "id": 425,
+      "name": "Tsumugi Akita Anime Lab"
+    },
+    {
+      "id": 268,
+      "name": "Twilight Studio"
+    },
+    {
+      "id": 188,
+      "name": "TYO Animations"
+    },
+    {
+      "id": 241,
+      "name": "TYPHOON GRAPHICS"
+    },
+    {
+      "id": 80,
+      "name": "ufotable"
+    },
+    {
+      "id": 418,
+      "name": "UNEND"
+    },
+    {
+      "id": 515,
+      "name": "Unity of Knowledge and Action Animation"
+    },
+    {
+      "id": 386,
+      "name": "Unknow"
+    },
+    {
+      "id": 433,
+      "name": "Unknown"
+    },
+    {
+      "id": 223,
+      "name": "UWAN Pictures"
+    },
+    {
+      "id": 322,
+      "name": "Vega Entertainment"
+    },
+    {
+      "id": 380,
+      "name": "Venet"
+    },
+    {
+      "id": 289,
+      "name": "View Works"
+    },
+    {
+      "id": 481,
+      "name": "Vistec Entertainment"
+    },
+    {
+      "id": 414,
+      "name": "Visual 80"
+    },
+    {
+      "id": 298,
+      "name": "Visual Flight"
+    },
+    {
+      "id": 215,
+      "name": "Viz Media"
+    },
+    {
+      "id": 469,
+      "name": "Voil"
+    },
+    {
+      "id": 231,
+      "name": "W-Toon Studio"
+    },
+    {
+      "id": 258,
+      "name": "W-Toon Studio DMM.futureworks"
+    },
+    {
+      "id": 535,
+      "name": "Wako Production"
+    },
+    {
+      "id": 280,
+      "name": "WAO World"
+    },
+    {
+      "id": 242,
+      "name": "Wawayu Animation"
+    },
+    {
+      "id": 5,
+      "name": "White Fox"
+    },
+    {
+      "id": 55,
+      "name": "Wit Studio"
+    },
+    {
+      "id": 259,
+      "name": "WolfsBane"
+    },
+    {
+      "id": 33,
+      "name": "Xebec"
+    },
+    {
+      "id": 341,
+      "name": "XEBEC M2"
+    },
+    {
+      "id": 491,
+      "name": "Xebec Zwei"
+    },
+    {
+      "id": 484,
+      "name": "XFLAG PICTURES"
+    },
+    {
+      "id": 319,
+      "name": "Xiaoying Feiyang Pictures"
+    },
+    {
+      "id": 371,
+      "name": "Yaoyorozu"
+    },
+    {
+      "id": 596,
+      "name": "YAY! Animations"
+    },
+    {
+      "id": 106,
+      "name": "Yokohama Animation Lab"
+    },
+    {
+      "id": 299,
+      "name": "Yostar Pictures"
+    },
+    {
+      "id": 89,
+      "name": "YTV"
+    },
+    {
+      "id": 216,
+      "name": "Yumeta Company"
+    },
+    {
+      "id": 456,
+      "name": "Zero G Room"
+    },
+    {
+      "id": 62,
+      "name": "Zero-G"
+    },
+    {
+      "id": 455,
+      "name": "Zero-G Room"
+    },
+    {
+      "id": 51,
+      "name": "ZEXCS"
+    },
+    {
+      "id": 597,
+      "name": "Zomia"
+    }
+  ],
+  "animeSeasons": [
+    "winter",
+    "spring",
+    "summer",
+    "fall"
+  ],
+  "animeStatuses": [
+    "ongoing",
+    "completed",
+    "upcoming",
+    "dropped"
+  ],
+  "animeYears": [
+    2026,
+    2025,
+    2024,
+    2023,
+    2022,
+    2021,
+    2020,
+    2019,
+    2018,
+    2017,
+    2016,
+    2015,
+    2014,
+    2013,
+    2012,
+    2011,
+    2010,
+    2009,
+    2008,
+    2007,
+    2006,
+    2005,
+    2004,
+    2003,
+    2002,
+    2001,
+    2000,
+    1999,
+    1998,
+    1997,
+    1996,
+    1995,
+    1994,
+    1993,
+    1992,
+    1991,
+    1990,
+    1989,
+    1988,
+    1987,
+    1986,
+    1985,
+    1984,
+    1983,
+    1982,
+    1981,
+    1980,
+    1979,
+    1978,
+    1977,
+    1976,
+    1975,
+    1974,
+    1973,
+    1972,
+    1971,
+    1970
+  ],
+  "animeTypes": [
+    "tv",
+    "movie",
+    "ova",
+    "ona",
+    "tv_short",
+    "special"
+  ],
+  "animeLanguages": [
+    "ita",
+    "jpn",
+    "chn",
+    "kor",
+    "eng"
+  ],
+  "animeSources": [
+    "original",
+    "manga",
+    "light_novel",
+    "visual_novel",
+    "video_game",
+    "other",
+    "novel",
+    "doujinshi",
+    "anime",
+    "web_novel",
+    "live_action",
+    "game",
+    "comic",
+    "multimedia_project",
+    "picture_book"
+  ],
+  "animeCountries": [
+    "JP",
+    "CN",
+    "KR",
+    "TW",
+    "US"
+  ]
+}

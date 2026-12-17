@@ -58,6 +58,7 @@ export function saveBackup(
   source: string,
   list: ListItem[],
   folders: Record<string, ListItem[]>,
+  backupKey = user.uid,
 ) {
   const total = list.length + Object.values(folders).reduce((n, f) => n + f.length, 0);
   const backup: Backup = {
@@ -73,13 +74,13 @@ export function saveBackup(
     source,
     details,
   };
-  const history = [backup, ...loadBackups(user.uid)].slice(0, 50);
+  const history = [backup, ...loadBackups(backupKey)].slice(0, 50);
   try {
-    localStorage.setItem(historyKey(user.uid), JSON.stringify(history));
-    localStorage.setItem(`kitsustream_last_backup_${user.uid}`, JSON.stringify(backup));
+    localStorage.setItem(historyKey(backupKey), JSON.stringify(history));
+    localStorage.setItem(`kitsustream_last_backup_${backupKey}`, JSON.stringify(backup));
   } catch {
     // localStorage pieno: teniamo meno copie
-    localStorage.setItem(historyKey(user.uid), JSON.stringify(history.slice(0, 10)));
+    localStorage.setItem(historyKey(backupKey), JSON.stringify(history.slice(0, 10)));
   }
 }
 

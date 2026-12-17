@@ -12,12 +12,15 @@ const NAV = [
   { href: "/", label: "Home" },
   { href: "/film", label: "Film" },
   { href: "/serie", label: "Serie TV" },
+  { href: "/anime", label: "Anime" },
   { href: "/troupe", label: "Troupe" },
   { href: "/lista", label: "La mia lista" },
 ];
 
 export function Header() {
   const path = usePathname();
+  const inAnime = path.startsWith("/anime") || path.startsWith("/lista/anime");
+  const library = inAnime ? "/lista/anime" : "/lista";
   const { user, username, logout, ready } = useUser();
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -43,12 +46,13 @@ export function Header() {
         </Link>
         <nav className="nav" aria-label="Principale">
           {NAV.map((n) => (
-            <Link key={n.href} href={n.href} aria-current={isActive(n.href) ? "page" : undefined}>
+            <Link key={n.href} href={n.href} data-anime={n.href === "/anime" ? "true" : undefined}
+              aria-current={isActive(n.href) ? "page" : undefined}>
               {n.label}
             </Link>
           ))}
         </nav>
-        <LiveSearch path={path} />
+        {inAnime ? <AnimeSearch /> : <LiveSearch path={path} />}
         {ready && !user && (
           <Link href="/accedi" className="btn btn-primary btn-sm">Accedi</Link>
         )}
@@ -60,8 +64,14 @@ export function Header() {
             {open && (
               <div className="menu">
                 <div className="menu-who">Accesso come <strong style={{ color: "var(--text)" }}>{username}</strong></div>
-                <Link href="/lista">La mia lista</Link>
-                <Link href="/lista?backup=1">Storico backup</Link>
+                <Link href={library} onNavigate={() => setOpen(false)}>La mia lista</Link>
+                <Link href={library + "?backup=1"} onNavigate={event => {
+                  setOpen(false);
+                  if (path === library) {
+                    event.preventDefault();
+                    window.dispatchEvent(new Event("kitsu:open-backups"));
+                  }
+                }}>Storico backup</Link>
                 <button style={{ color: "var(--accent-soft)" }} onClick={() => logout()}>Esci</button>
               </div>
             )}
@@ -251,4 +261,14 @@ function LiveSearch({ path }: { path: string }) {
       </div>
     </form>
   );
+}
+
+function AnimeSearch() {
+  const router = useRouter();
+  return <form className="search" role="search" onSubmit={e => {
+    e.preventDefault();
+    const q = String(new FormData(e.currentTarget).get("query") || "").trim();
+    router.push("/anime/archivio" + (q ? "?query=" + encodeURIComponent(q) : ""));
+    e.currentTarget.reset();
+  }}><SearchIcon /><input aria-label="Cerca nell’archivio anime" type="search" name="query" maxLength={100} placeholder="Cerca anime…" /></form>;
 }

@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { animeHref, getAnime, animeGenres, importAnime } from "@/lib/anime";
+import { AnimeTransfer } from "@/components/anime/AnimeTransfer";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { CheckIcon, ChevronRight } from "@/components/Icons";
 import { Poster } from "@/components/MediaCard";
@@ -31,7 +33,7 @@ function readListView(params: URLSearchParams): ListView {
 
 function replaceListParam(name: "cartella" | "tab", value?: string) {
   const url = new URL(window.location.href);
-  if (!/^\/lista\/?$/.test(url.pathname)) return null;
+  if (!/^\/lista(?:\/anime)?\/?$/.test(url.pathname)) return null;
   if (value === undefined) url.searchParams.delete(name);
   else url.searchParams.set(name, value);
   window.history.replaceState(null, "", url);
@@ -40,7 +42,7 @@ function replaceListParam(name: "cartella" | "tab", value?: string) {
 
 export default function ListaPage() {
   const u = useUser();
-  const { ready, user, items, data } = u;
+  const { ready, user, items, data, anime } = u;
   const [view, setView] = useState<ListView | null>(null);
   const folder = view?.folder;
   const tab = view?.tab ?? "todo";
@@ -55,9 +57,14 @@ export default function ListaPage() {
   useEffect(() => {
     const syncView = () => setView(readListView(new URLSearchParams(window.location.search)));
     syncView();
-    if (new URLSearchParams(window.location.search).get("backup")) setModal("backup");
+    const showBackups = () => setModal("backup");
+    if (new URLSearchParams(window.location.search).get("backup")) showBackups();
+    window.addEventListener("kitsu:open-backups", showBackups);
     window.addEventListener("popstate", syncView);
-    return () => window.removeEventListener("popstate", syncView);
+    return () => {
+      window.removeEventListener("kitsu:open-backups", showBackups);
+      window.removeEventListener("popstate", syncView);
+    };
   }, []);
 
   function setFolder(next: ListView["folder"]) {
@@ -117,7 +124,7 @@ export default function ListaPage() {
       <div className="toolbar" style={{ alignItems: "flex-end" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <h1 className="page-title">La mia lista</h1>
-          <span className="muted" style={{ fontSize: 14 }}>{todoN} da guardare · {doneN} completati · {folderNames.length} cartelle</span>
+          <span className="muted" style={{ fontSize: 14 }}>{todoN} da guardare · {doneN} {doneN === 1 ? "completato" : "completati"} · {folderNames.length} {folderNames.length === 1 ? "cartella" : "cartelle"}</span>
         </div>
         <div className="row">
           <button type="button" className="btn btn-primary btn-sm" onClick={() => setModal("random")}>Scegli un film per me</button>
@@ -126,8 +133,13 @@ export default function ListaPage() {
         </div>
       </div>
 
+      <nav className="seg" aria-label="Raccolta">
+        <Link href="/lista" aria-current={!anime ? "page" : undefined}>Film e Serie TV</Link>
+        <Link href="/lista/anime" aria-current={anime ? "page" : undefined}>Anime</Link>
+      </nav>
+      {anime && <AnimeTransfer />}
       <Link
-        href="/lista/diario"
+        href={anime ? "/lista/anime/diario" : "/lista/diario"}
         className="row"
         style={{
           justifyContent: "space-between", gap: "10px 20px", padding: "16px 20px", borderRadius: 18,
@@ -238,7 +250,7 @@ export default function ListaPage() {
             <div className="empty">
               <strong>Qui non c&apos;è ancora niente</strong>
               <span className="muted">Salva un titolo con il cuore, oppure cambia filtro.</span>
-              <Link href="/" className="btn btn-primary btn-sm">Scopri qualcosa da vedere</Link>
+              <Link href={anime ? "/anime" : "/"} className="btn btn-primary btn-sm">Scopri qualcosa da vedere</Link>
             </div>
           ) : (
             <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(160px, 1fr))", gap: "24px 18px" }}>
@@ -255,11 +267,11 @@ export default function ListaPage() {
                           <Poster src={i.poster} title={i.title} sizes="180px" />
                         </button>
                       ) : tid ? (
-                        <Link href={hrefFor(i.type, tid)} className="poster" aria-label={i.title}><Poster src={i.poster} title={i.title} sizes="180px" /></Link>
+                        <Link href={anime ? animeHref(i) : hrefFor(i.type, tid)} className="poster" aria-label={i.title}><Poster src={i.poster} title={i.title} sizes="180px" /></Link>
                       ) : (
                         <div className="poster"><Poster src={i.poster} title={i.title} sizes="180px" /></div>
                       )}
-                      <TmdbRating value={i.rating === null ? null : Number(i.rating)} className="score" />
+                      <TmdbRating value={i.rating === null ? null : Number(i.rating)} className="score" source={anime ? "AnimeUnity" : "TMDb"} />
                       {selecting && <span className="sel-box" aria-hidden="true" data-on={sel}>{sel ? "✓" : ""}</span>}
                     </div>
                     <div className="card-foot" style={{ alignItems: "flex-start" }}>
@@ -331,6 +343,7 @@ function RandomMovieDialog({
     if (pickedId !== undefined) resultLink.current?.focus();
   }, [pickedId]);
 
+  const { anime } = useUser();
   const candidatesById = new Map<number, Located>();
   for (const item of items) {
     if (item.type !== "movie" || item.completed) continue;
@@ -349,6 +362,13 @@ function RandomMovieDialog({
   async function getMovie(id: number, signal: AbortSignal): Promise<MovieDetail> {
     const cached = moviesById.current.get(id);
     if (cached) return cached;
+    if (anime) {
+      const entry = candidatesById.get(id)!;
+      const a = await getAnime(id, String(entry.animeSlug), signal);
+      const movie = { title: a.title, genres: a.genres || [], overview: a.plot || "", runtime: a.episode_runtime, vote_average: Number(a.score) } as MovieDetail;
+      moviesById.current.set(id, movie);
+      return movie;
+    }
     const response = await fetch(`/api/tmdb/movie/${id}`, {
       signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]),
     });
@@ -451,7 +471,7 @@ function RandomMovieDialog({
             resetResult();
           }}>
             <option value="">Qualsiasi genere</option>
-            {GENRES.movie.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+            {(anime ? animeGenres : GENRES.movie).map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
           </select>
         </label>
 
@@ -526,7 +546,7 @@ function RandomMovieResult({
   return (
     <Link
       ref={linkRef}
-      href={hrefFor("movie", id)}
+      href={item.animeSlug ? animeHref(item) : hrefFor("movie", id)}
       aria-label={`Apri la scheda di ${title}`}
       style={{
         display: "flex", flexWrap: "wrap", alignItems: "flex-start", gap: 18,
@@ -541,7 +561,7 @@ function RandomMovieResult({
         {(facts.length > 0 || rating > 0) && (
           <p className="muted" style={{ margin: 0 }}>
             {facts.join(" · ")}
-            {rating > 0 && <>{facts.length > 0 && " · "}<TmdbRating value={rating} /></>}
+            {rating > 0 && <>{facts.length > 0 && " · "}<TmdbRating value={rating} source={item.animeSlug ? "AnimeUnity" : "TMDb"} /></>}
           </p>
         )}
         {!!movie?.genres?.length && (
@@ -608,12 +628,12 @@ function CompletedDateEditor({ item, onSave }: {
 }
 
 function BackupDrawer({ onClose }: { onClose: () => void }) {
-  const { user, data, restore, manualBackup } = useUser();
+  const { user, data, restore, manualBackup, backupKey } = useUser();
   const [list, setList] = useState<Backup[]>([]);
   const [confirmIdx, setConfirmIdx] = useState<number | null>(null);
   const [msg, setMsg] = useState("");
   const refresh = () => {
-    if (user) setList(loadBackups(user.uid));
+    if (user) setList(loadBackups(backupKey));
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(refresh, [user]);
@@ -645,7 +665,7 @@ function BackupDrawer({ onClose }: { onClose: () => void }) {
         <div className="row">
           <button className="btn btn-primary btn-sm" onClick={() => {
             manualBackup();
-            const latest = user ? loadBackups(user.uid)[0] : null;
+            const latest = user ? loadBackups(backupKey)[0] : null;
             if (latest) downloadJson(latest, `backup_manual_${new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)}.json`);
             refresh();
           }}>Crea e scarica un backup</button>
@@ -685,7 +705,7 @@ function BackupDrawer({ onClose }: { onClose: () => void }) {
               <div className="row" style={{ gap: 8 }}>
                 <button className="btn btn-outline btn-xs" onClick={() => setConfirmIdx(idx)}>Ripristina</button>
                 <button className="btn btn-outline btn-xs" onClick={() => downloadJson(b, `backup_${b.exportedAt.replace(/[:.]/g, "-").slice(0, 19)}_v${b.version}.json`)}>Scarica .json</button>
-                <button className="btn btn-xs" style={{ background: "transparent", color: "var(--muted)" }} onClick={() => user && confirm("Eliminare questo backup?") && (deleteBackup(user.uid, idx), refresh())}>Elimina</button>
+                <button className="btn btn-xs" style={{ background: "transparent", color: "var(--muted)" }} onClick={() => user && confirm("Eliminare questo backup?") && (deleteBackup(backupKey, idx), refresh())}>Elimina</button>
               </div>
             )}
           </div>
@@ -696,7 +716,7 @@ function BackupDrawer({ onClose }: { onClose: () => void }) {
 }
 
 function ImportDialog({ onClose }: { onClose: () => void }) {
-  const { importItems } = useUser();
+  const { importItems, anime } = useUser();
   const [status, setStatus] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
@@ -706,9 +726,9 @@ function ImportDialog({ onClose }: { onClose: () => void }) {
     try {
       const rows = parseTvTime(JSON.parse(await file.text()), kind);
       if (!rows.length) return set("Nessun contenuto completato trovato nel file.");
-      const items = await convertTvTime(rows, kind, (d, t) => set(`Cerco i titoli su TMDB (${d}/${t})…`));
+      const items = await (anime ? importAnime : convertTvTime)(rows, kind, (d, t) => set(`Cerco i titoli su ${anime ? "AnimeUnity" : "TMDB"} (${d}/${t})…`));
       const added = await importItems(items, `${kind === "movies" ? "film" : "serie"} completati da TV Time`);
-      set(`Importati ${added} ${kind === "movies" ? "film" : "serie"} tra i Completati (${items.length - added} erano già in lista).`);
+      set(`Importati ${added} ${kind === "movies" ? "film" : "serie"} tra i Completati (${items.length - added} erano già in lista).${anime ? " Senza corrispondenza certa: " + (rows.length - items.length) : ""}`);
     } catch (e) {
       console.error(e);
       set("File non valido o errore durante l'importazione.");
