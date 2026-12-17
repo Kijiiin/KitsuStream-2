@@ -92,6 +92,10 @@ final class PlaybackData {
             return preferences.edit().putString(id(tracking.owner, tracking.key), value.toString()).commit();
         }
 
+        void completed(Tracking t) {
+            preferences.edit().remove(id(t.owner,t.key)).apply();
+        }
+
         JSONArray read(String owner) {
             JSONArray values = new JSONArray();
             for (String id : preferences.getAll().keySet()) {

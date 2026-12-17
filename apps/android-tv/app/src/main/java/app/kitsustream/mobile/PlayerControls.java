@@ -1,242 +1,206 @@
 package app.kitsustream.mobile;
 
-import android.content.Context;
+import android.app.Activity;
+import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.StateListDrawable;
+import android.os.SystemClock;
+import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
-import android.widget.Button;
-import android.widget.FrameLayout;
-import android.widget.LinearLayout;
-import android.widget.TextView;
+import android.widget.*;
+import java.util.Locale;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 
-final class PlayerControls {
-    static final int BACKGROUND = Color.rgb(20, 17, 29);
-    private static final int PANEL = Color.rgb(43, 34, 61);
-    private static final int BORDER = Color.rgb(71, 57, 87);
-    private static final int TEXT = Color.rgb(249, 242, 255);
-    private static final int SOFT = Color.rgb(218, 198, 239);
-    private static final int ACCENT = Color.rgb(229, 204, 255);
-    private static final int INK = Color.rgb(39, 22, 57);
+/** One focus surface for WebView and downloaded video. The video always fills the stage. */
+final class PlayerControls extends FrameLayout {
+    static final int BACKGROUND=0xff15122e, ACCENT=0xffffba91, INK=0xff211c45;
+    interface Actions { void toggle(); void seek(double seconds); void tracks(); }
+    private final Actions media;
+    private final SharedPreferences prefs;
+    private final LinearLayout panel,transport,choice;
+    final Button watched,next;
+    private final Button play,auto;
+    private final TextView clock,position,heading;
+    private final ProgressBar seek;
+    private final Runnable hide=()->showControls(false);
+    private final SimpleDateFormat hour=new SimpleDateFormat("HH:mm",Locale.ITALY);
+    private boolean running,episode,seeking;
+    private long lastMove;
+    private double seconds,length;
+    private int keyHeld=-1;
+    private boolean longPress;
+    private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
 
-    private final Context context;
-    private final FrameLayout root;
-    final LinearLayout toolbar;
-    final Button mark;
-    final Button next;
-    private final Button backButton;
-    private final Button rewind;
-    private final Button play;
-    private final Button forward;
-    private LinearLayout popup;
-    private View previousFocus;
-
-    void updateMedia(boolean paused) {
-        rewind.setEnabled(true);
-        play.setEnabled(true);
-        forward.setEnabled(true);
-        String label = paused ? "▶ Riproduci" : "Ⅱ Pausa";
-        if (!label.contentEquals(play.getText())) {
-            play.setText(label);
-            play.setContentDescription(paused ? "Riproduci" : "Metti in pausa");
+    static void decorate(TextView v){
+        int[][] states={{-android.R.attr.state_enabled},{android.R.attr.state_focused},{android.R.attr.state_pressed},{}};
+        v.setTextColor(new ColorStateList(states,new int[]{0xffa097ae,INK,INK,0xfffcf8ff}));
+        StateListDrawable style=new StateListDrawable();
+        for(int i=0;i<states.length;i++){
+            GradientDrawable bg=new GradientDrawable();
+            bg.setCornerRadius(10*v.getResources().getDisplayMetrics().density);
+            bg.setColor(new int[]{0x662a2338,ACCENT,0xffffffff,0xef30284d}[i]);
+            style.addState(states[i],bg);
         }
+        v.setBackground(style);v.setFocusable(true);v.setFocusableInTouchMode(true);
     }
-
-    boolean hasPrompt() { return popup != null; }
-
-
-    PlayerControls(Context context, FrameLayout root, Runnable back, Runnable confirm, Runnable advance,
-            Runnable seekBack, Runnable togglePlay, Runnable seekForward, Runnable expand) {
-        this.context = context;
-        this.root = root;
-        toolbar = new LinearLayout(context);
-        toolbar.setOrientation(LinearLayout.HORIZONTAL);
-        toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        toolbar.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xFF15101E, 0xFF221633, 0xFF15101E}));
-        toolbar.setPadding(dp(16), dp(7), dp(16), dp(7));
-
-        backButton = button("‹ Indietro", false, back);
-        rewind = button("−10 s", false, seekBack);
-        play = button("▶ Riproduci", true, togglePlay);
-        forward = button("+10 s", false, seekForward);
-        mark = button("Segna come visto", false, confirm);
-        next = button("Prossimo episodio", true, advance);
-        next.setMaxLines(2);
-        rewind.setEnabled(false);
-        play.setEnabled(false);
-        forward.setEnabled(false);
-
-        addControl(backButton, 0.94f);
-        addControl(rewind, 0.62f);
-        addControl(play, 1f);
-        addControl(forward, 0.62f);
-        Button fullscreen = button("Schermo intero", false, expand);
-        fullscreen.setMaxLines(2);
-        addControl(fullscreen, 1.32f);
-        addControl(mark, 1.3f);
-        addControl(next, 1.6f);
+    private TextView text(String label,int size,boolean bold){
+        TextView t=new TextView(getContext());t.setText(label);t.setTextColor(Color.WHITE);
+        t.setTextSize(size);t.setSingleLine(true);t.setEllipsize(TextUtils.TruncateAt.END);
+        if(bold)t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
     }
-
-    boolean actionsFocused() { return toolbar.hasFocus() || (popup != null && popup.hasFocus()); }
-
-    void focusActions() {
-        (play.isEnabled() ? play : backButton).requestFocus();
+    private LinearLayout row(){
+        LinearLayout row=new LinearLayout(getContext());row.setGravity(Gravity.CENTER_VERTICAL|Gravity.END);
+        panel.addView(row,new LinearLayout.LayoutParams(-1,-2));return row;
     }
-
-    void moveInPrompt(int key) {
-        if (popup == null) return;
-        View selected = popup.findFocus();
-        if (selected == null) {
-            popup.requestFocus();
+    private Button button(LinearLayout row,String label,Runnable click){
+        Button b=new Button(getContext());decorate(b);b.setText(label);b.setAllCaps(false);
+        b.setSingleLine();b.setTextSize(15);b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(13),0,dp(13),0);
+        b.setOnClickListener(v->{schedule();click.run();});
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(42));lp.setMargins(dp(4),dp(3),dp(4),dp(3));
+        row.addView(b,lp);return b;
+    }
+    PlayerControls(Activity host,String title,String subtitle,Actions actions,Runnable exit){
+        super(host);media=actions;prefs=host.getSharedPreferences("tv-player",0);
+        panel=new LinearLayout(host);panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0,0xcc100d1c,0xfa14111d}));
+        panel.setPadding(dp(32),dp(48),dp(32),dp(22));
+        addView(panel,new LayoutParams(-1,-2,Gravity.BOTTOM));
+        if(!subtitle.isEmpty())panel.addView(text(title,15,false));
+        heading=text(subtitle.isEmpty()?title:subtitle,26,true);panel.addView(heading);
+        choice=row();
+        clock=text("",19,true);clock.setTextColor(ACCENT);
+        choice.addView(clock,new LinearLayout.LayoutParams(0,-2,1));
+        watched=button(choice,"Segna come visto",()->{});
+        next=button(choice,"Prossimo episodio",()->{});
+        next.setVisibility(GONE);
+        LinearLayout progress=row();
+        seek=new ProgressBar(host,null,android.R.attr.progressBarStyleHorizontal);
+        seek.setMax(10000);seek.setProgressTintList(ColorStateList.valueOf(ACCENT));
+        progress.addView(seek,new LinearLayout.LayoutParams(0,dp(14),1));
+        position=text("",14,false);position.setPadding(dp(14),0,0,0);progress.addView(position);
+        transport=row();
+        button(transport,"Esci",exit);
+        button(transport,"−10 s",()->skip(-10));
+        play=button(transport,"Riproduci",media::toggle);
+        button(transport,"+10 s",()->skip(10));
+        button(transport,"+85 s",()->skip(85));
+        transport.addView(new View(host),new LinearLayout.LayoutParams(0,1,1));
+        auto=button(transport,"",()->{prefs.edit().putBoolean("autonext",!autoEnabled()).apply();switchLabel();});
+        button(transport,"Audio e sottotitoli",media::tracks);
+        series(false);
+    }
+    void title(String name){if(name!=null&&!name.isEmpty())heading.setText(name);}
+    void actions(Runnable mark,Runnable advance){
+        watched.setOnClickListener(v->{schedule();mark.run();});
+        next.setOnClickListener(v->{schedule();advance.run();});
+    }
+    void status(boolean allowed,boolean completed,boolean pending,String status,boolean hasNext){
+        watched.setVisibility(allowed?VISIBLE:GONE);watched.setEnabled(!completed&&!pending);
+        watched.setText(completed?"✓ Visto":status!=null?status:"Segna come visto");
+        next.setVisibility(hasNext?VISIBLE:GONE);next.setEnabled(!pending);
+        if(visible()&&!panel.hasFocus())play.requestFocus();
+    }
+    void series(boolean enabled){episode=enabled;auto.setVisibility(enabled?VISIBLE:GONE);switchLabel();}
+    boolean autoEnabled(){return episode&&prefs.getBoolean("autonext",false);}
+    private void switchLabel(){auto.setText(autoEnabled()?"AutoNext  ●":"AutoNext  ○");auto.setContentDescription(autoEnabled()?"AutoNext attivo":"AutoNext disattivato");}
+    private static String time(double t){
+        long n=(long)Math.max(0,t);
+        return n>=3600?String.format(Locale.ROOT,"%d:%02d:%02d",n/3600,n/60%60,n%60):String.format(Locale.ROOT,"%02d:%02d",n/60,n%60);
+    }
+    void update(double at,double duration,boolean active){
+        seconds=at;length=duration;
+        if(active!=running){running=active;play.setText(active?"Pausa":"Riproduci");if(active)schedule();else showControls(true);}
+        if(visible())drawTime();
+    }
+    private void drawTime(){
+        if(length<=0)return;
+        seek.setProgress((int)(seconds*10000/length));
+        position.setText(time(seconds)+"  /  "+time(length));
+        clock.setText("Fine alle "+hour.format(new Date(System.currentTimeMillis()+(long)((length-seconds)*1000))));
+    }
+    private boolean visible(){return panel.getVisibility()==VISIBLE;}
+    private void schedule(){removeCallbacks(hide);if(running&&visible())postDelayed(hide,5000);}
+    void showControls(boolean on){
+        boolean resetFocus=!visible()||seeking;
+        seeking=false;
+        panel.setVisibility(on?VISIBLE:GONE);
+        if(on){if(resetFocus||!panel.hasFocus())play.requestFocus();drawTime();}
+        schedule();
+    }
+    boolean back(){if(!visible())return false;showControls(false);return true;}
+    private void skip(int by){
+        if(length<=0)return;
+        seconds=Math.max(0,Math.min(length,seconds+by));media.seek(seconds);showControls(true);
+    }
+    private void move(int code){
+        if(!visible()||seeking){
+            if(code==KeyEvent.KEYCODE_DPAD_LEFT||code==KeyEvent.KEYCODE_DPAD_RIGHT){
+                skip(code==KeyEvent.KEYCODE_DPAD_LEFT?-10:10);
+                seeking=true;
+            }
+            else showControls(true);
             return;
         }
-        int direction = switch (key) {
-            case android.view.KeyEvent.KEYCODE_DPAD_LEFT -> View.FOCUS_LEFT;
-            case android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> View.FOCUS_RIGHT;
-            case android.view.KeyEvent.KEYCODE_DPAD_UP -> View.FOCUS_UP;
-            default -> View.FOCUS_DOWN;
-        };
-        View next = android.view.FocusFinder.getInstance().findNextFocus(popup, selected, direction);
-        if (next != null) next.requestFocus();
-    }
-
-    private void addControl(Button control, float weight) {
-        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, dp(47), weight);
-        if (toolbar.getChildCount() != 0) size.setMarginStart(dp(6));
-        toolbar.addView(control, size);
-    }
-
-    void update(boolean canFinish, boolean saved, boolean waiting, PlaybackData.Next following) {
-
-        mark.setVisibility(canFinish ? View.VISIBLE : View.GONE);
-        mark.setText(saved ? "✓ Visto" : "Segna come visto");
-        mark.setContentDescription(saved ? "Segnato come visto" : "Segna come visto");
-        mark.setEnabled(!saved);
-        next.setVisibility(following == null ? View.GONE : View.VISIBLE);
-        next.setEnabled(!waiting);
-        if (following != null) {
-            next.setText("Successivo ›\n" + following.label());
-            next.setContentDescription("Prossimo episodio, " + following.label());
+        schedule();
+        View active=panel.findFocus();
+        if(active==null){play.requestFocus();return;}
+        if(code==KeyEvent.KEYCODE_DPAD_UP){
+            if(next.isShown()&&next.isEnabled())next.requestFocus();
+            else if(watched.isShown()&&watched.isEnabled())watched.requestFocus();
+            return;
+        }
+        if(code==KeyEvent.KEYCODE_DPAD_DOWN){
+            if(choice.hasFocus())play.requestFocus();else showControls(false);
+            return;
+        }
+        LinearLayout row=choice.hasFocus()?choice:transport;
+        int step=code==KeyEvent.KEYCODE_DPAD_LEFT?-1:1;
+        for(int i=row.indexOfChild(active)+step;i>=0&&i<row.getChildCount();i+=step){
+            View target=row.getChildAt(i);
+            if(target.isShown()&&target.isEnabled()&&target.isFocusable()){target.requestFocus();return;}
         }
     }
-
-    void prompt(String title, String subtitle, String primary, Runnable primaryClick, Runnable dismiss) {
-        hidePrompt();
-        previousFocus = root.findFocus();
-        popup = new LinearLayout(context);
-        popup.setOrientation(LinearLayout.VERTICAL);
-        popup.setPadding(dp(12), dp(8), dp(12), dp(10));
-        popup.setBackground(surface(PANEL, BORDER, 15));
-        popup.setElevation(dp(9));
-        popup.setClickable(true);
-
-        LinearLayout header = row();
-        TextView heading = text(title, 16, TEXT);
-        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        header.addView(heading, new LinearLayout.LayoutParams(0, -2, 1));
-        Button close = button("×", false, dismiss);
-        close.setTextSize(21);
-        close.setContentDescription("Nascondi il popup");
-        header.addView(close, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        popup.addView(header, new LinearLayout.LayoutParams(-1, -2));
-
-        if (subtitle != null && !subtitle.isEmpty()) {
-            popup.addView(text(subtitle, 13, SOFT), new LinearLayout.LayoutParams(-1, -2));
+    boolean remote(KeyEvent e){
+        int k=e.getKeyCode();boolean down=e.getAction()==KeyEvent.ACTION_DOWN;
+        if(k==KeyEvent.KEYCODE_ENTER||k==KeyEvent.KEYCODE_DPAD_CENTER||k==KeyEvent.KEYCODE_NUMPAD_ENTER||k==KeyEvent.KEYCODE_BUTTON_A){
+            if(down){
+                if(e.getRepeatCount()==0){seeking=false;keyHeld=k;longPress=false;removeCallbacks(hide);}
+                if(keyHeld==k&&!longPress&&e.getEventTime()-e.getDownTime()>=600){longPress=true;skip(85);}
+            }else if(keyHeld==k){
+                keyHeld=-1;
+                if(!e.isCanceled()&&!longPress){
+                    if(e.getEventTime()-e.getDownTime()>=600)skip(85);
+                    else if(visible()&&panel.hasFocus())panel.findFocus().performClick();
+                    else media.toggle();
+                }
+                schedule();
+            }
+            return true;
         }
-        if (primary != null) {
-            LinearLayout actions = row();
-            Button proceed = button(primary, true, primaryClick);
-            LinearLayout.LayoutParams proceedSize = new LinearLayout.LayoutParams(0, dp(46), 1.35f);
-            proceedSize.setMarginEnd(dp(7));
-            actions.addView(proceed, proceedSize);
-            actions.addView(button("Più tardi", false, dismiss), new LinearLayout.LayoutParams(0, dp(46), 1f));
-            LinearLayout.LayoutParams actionSize = new LinearLayout.LayoutParams(-1, -2);
-            actionSize.topMargin = dp(8);
-            popup.addView(actions, actionSize);
+        if(k>=KeyEvent.KEYCODE_DPAD_UP&&k<=KeyEvent.KEYCODE_DPAD_RIGHT){
+            long now=SystemClock.uptimeMillis();
+            if(down&&(e.getRepeatCount()==0||now-lastMove>=120)){lastMove=now;move(k);}
+            return true;
         }
-
-        FrameLayout.LayoutParams size = new FrameLayout.LayoutParams(dp(350), -2, Gravity.BOTTOM | Gravity.END);
-        size.setMarginEnd(dp(10));
-        size.bottomMargin = dp(62);
-        root.addView(popup, size);
-        fitPrompt();
-        popup.bringToFront();
-
-        close.requestFocus();
-        heading.announceForAccessibility(title);
+        boolean first=down&&e.getRepeatCount()==0;
+        switch(k){
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:case KeyEvent.KEYCODE_HEADSETHOOK:if(first)media.toggle();break;
+            case KeyEvent.KEYCODE_MEDIA_PLAY:if(first&&!running)media.toggle();break;
+            case KeyEvent.KEYCODE_MEDIA_PAUSE:if(first&&running)media.toggle();break;
+            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:if(first)skip(10);break;
+            case KeyEvent.KEYCODE_MEDIA_REWIND:if(first)skip(-10);break;
+            case KeyEvent.KEYCODE_MEDIA_NEXT:if(first&&next.getVisibility()==VISIBLE&&next.isEnabled())next.performClick();break;
+            case KeyEvent.KEYCODE_CAPTIONS:if(first)media.tracks();break;
+            default:return false;
+        }
+        return true;
     }
-
-    void fitPrompt() {
-        if (popup == null) return;
-        FrameLayout.LayoutParams size = (FrameLayout.LayoutParams) popup.getLayoutParams();
-        int available = root.getWidth() - root.getPaddingStart() - root.getPaddingEnd() - dp(20);
-        size.width = Math.min(dp(350), available > 0 ? available : dp(310));
-        popup.setLayoutParams(size);
-        popup.bringToFront();
-    }
-
-    void hidePrompt() {
-        if (popup == null) return;
-        root.removeView(popup);
-        popup = null;
-        if (previousFocus != null && previousFocus.isShown() && previousFocus.isEnabled()) previousFocus.requestFocus();
-        previousFocus = null;
-    }
-
-    private Button button(String label, boolean primary, Runnable action) {
-        Button button = new Button(context);
-        button.setText(label);
-        button.setTextSize(14);
-        button.setFocusable(true);
-        button.setTextColor(primary ? INK : SOFT);
-        button.setAllCaps(false);
-        button.setMinWidth(0);
-        button.setMinimumWidth(0);
-        button.setPadding(dp(6), 0, dp(6), 0);
-        button.setStateListAnimator(null);
-        GradientDrawable fill = surface(primary ? ACCENT : 0xFF2A2136, primary ? ACCENT : 0xFF574465, 12);
-        StateListDrawable states = new StateListDrawable();
-        GradientDrawable focus = surface(primary ? ACCENT : 0xFF433153, TEXT, 12);
-        focus.setStroke(dp(4), 0xFFF5E1FF);
-        states.addState(new int[] {-android.R.attr.state_enabled}, surface(BACKGROUND, BORDER, 11));
-        states.addState(new int[] {android.R.attr.state_focused}, focus);
-        states.addState(new int[0], fill);
-        button.setTextColor(new ColorStateList(
-                new int[][] {new int[] {-android.R.attr.state_enabled}, new int[0]},
-                new int[] {SOFT, primary ? INK : SOFT}));
-        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x224d246d), states, null));
-        button.setOnClickListener(view -> action.run());
-        return button;
-    }
-
-    private TextView text(String value, int size, int color) {
-        TextView view = new TextView(context);
-        view.setText(value);
-        view.setTextSize(size);
-        view.setTextColor(color);
-        return view;
-    }
-
-    private LinearLayout row() {
-        LinearLayout row = new LinearLayout(context);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        return row;
-    }
-
-    private GradientDrawable surface(int fill, int border, int radius) {
-        GradientDrawable surface = new GradientDrawable();
-        surface.setColor(fill);
-        surface.setStroke(dp(1), border);
-        surface.setCornerRadius(dp(radius));
-        return surface;
-    }
-
-    private int dp(int value) {
-        return Math.round(context.getResources().getDisplayMetrics().density * value);
-    }
+    @Override protected void onDetachedFromWindow(){removeCallbacks(hide);super.onDetachedFromWindow();}
 }

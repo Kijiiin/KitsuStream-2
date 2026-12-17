@@ -1,173 +1,165 @@
 (() => {
-  function createRemote(root, { page = () => location.pathname + location.search, remember = false } = {}) {
-    const selector = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[tabindex]';
-    const rows = '[data-tv-row],.rail,.feature-track,.hero-track,.mobile-nav,.grid,.seg,[role=group],[role=tablist]';
-    const dialogs = 'dialog[open],[role=dialog][aria-modal=true],.mobile-profile .menu';
-    const storage = 'kitsu-tv-focus:';
-    const doc = root.ownerDocument;
-    let active;
-    let modal;
-    let previous;
-    let route;
-    let lastFrame;
-
-    function targets(container) {
-      return [...container.querySelectorAll(selector)].filter(element => {
-        if (element.matches(':disabled,[aria-disabled=true],[tabindex="-1"]') ||
-            element.closest('[hidden],[inert],[aria-hidden=true]')) return false;
-        const closed = element.closest('details:not([open])');
-        if (closed && closed.querySelector('summary') !== element) return false;
-        const rect = element.getBoundingClientRect();
-        return rect.width >= 4 && rect.height >= 4 && getComputedStyle(element).visibility === 'visible';
-      });
+  function createRemote(root,{page=()=>location.pathname+location.search,remember=false}={}){
+    const doc=root.ownerDocument;
+    const selector='a[href],button,input:not([type=hidden]),select,textarea,summary,[tabindex],[role=option]';
+    const overlays='dialog[open],[role=dialog],.menu,.popover,.overlay,.modal-backdrop,.drawer-backdrop';
+    const rows='.rail,.grid,.release-grid,.ep-grid,.ep-row,.header-inner,.hero-slide,.list-box';
+    const editing='textarea,input:not([type=button]):not([type=checkbox]):not([type=radio]):not([type=submit]),[contenteditable=true]';
+    let active,modal,previous,route,frame,waiting;
+    function usable(el){
+      if(!el?.isConnected||el.matches(':disabled,[aria-disabled=true],[tabindex="-1"]:not([role=tab]),.rail,.heart,.hero .dot,.hero-title,.header .logo,.ep-row button.still')||
+         el.closest('[hidden],[inert],[aria-hidden=true]'))return false;
+      const closed=el.closest('details:not([open])');
+      if(closed&&closed.querySelector('summary')!==el)return false;
+      const rect=el.getBoundingClientRect();
+      return rect.width>=4&&rect.height>=4&&getComputedStyle(el).visibility==='visible';
     }
-
-    function getModal() {
-      return [...root.querySelectorAll(dialogs)].reverse().find(node => node.getClientRects().length);
-    }
-
-    function focus(element, reveal = true) {
-      if (!element) return false;
-      active?.removeAttribute('data-tv-focus');
-      active = element;
-      active.setAttribute('data-tv-focus', '');
-      active.focus({preventScroll: true});
-      if (reveal) active.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+    function targets(container){return [...container.querySelectorAll(selector)].filter(usable);}
+    function getModal(){return [...root.querySelectorAll(overlays)].reverse().find(el=>el.getClientRects().length);}
+    function focus(el,reveal=true){
+      if(!el)return false;
+      root.querySelectorAll("[data-tv-focus]").forEach(node=>{if(node!==el)node.removeAttribute("data-tv-focus");});
+      active?.removeAttribute('data-tv-focus');active=el;
+      el.setAttribute('data-tv-focus','');
+      // Highlight text fields without opening the software keyboard until the user presses OK.
+      if(el.matches(editing)){
+        if(doc.activeElement!==el)doc.activeElement?.blur();
+      }else if(!el.matches('[role=option]'))el.focus({preventScroll:true});
+      if(reveal&&el.closest('.header')&&!el.closest('.menu,[role=listbox]')){
+        const nav=el.closest('.nav');
+        if(nav){
+          const box=el.getBoundingClientRect(),band=nav.getBoundingClientRect();
+          if(box.right>band.right-7)nav.scrollLeft+=box.right-band.right+7;
+          if(box.left<band.left+7)nav.scrollLeft+=box.left-band.left-7;
+        }
+      }else if(reveal)(el.closest('.ep-card')||el).scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
       return true;
     }
-
-    function identity(element) {
-      return [element.id, element.getAttribute('href'), element.getAttribute('aria-label'),
-        element.getAttribute('name'), element.textContent.trim().slice(0,100)].join('|');
+    const identity=el=>el.id?'#'+el.id:el.getAttribute('href')||[el.getAttribute('aria-label'),el.getAttribute('name'),
+      el.closest('.ep-row')?.querySelector('strong,.au-row-title')?.textContent,el.textContent.trim().slice(0,100)].join('|');
+    function save(){
+      if(!remember||modal||!active?.isConnected||!route)return;
+      const key=identity(active);
+      const n=[...root.querySelectorAll(selector)].filter(el=>identity(el)===key).indexOf(active);
+      if(n>=0)try{sessionStorage.setItem('kitsu-tv-focus:'+route,JSON.stringify([key,n]));}catch{}
     }
-
-    function save() {
-      if (!remember || modal || !active?.isConnected || !route) return;
-      const name = identity(active);
-      const index = targets(root).filter(element => identity(element) === name).indexOf(active);
-      if (index >= 0) try { sessionStorage.setItem(storage + route, JSON.stringify([name,index])); } catch {}
-    }
-
-    function restored(candidates) {
-      if (remember) try {
-        const value = JSON.parse(sessionStorage.getItem(storage + route));
-        if (Array.isArray(value)) return candidates.filter(item => identity(item) === value[0])[value[1]];
-      } catch {}
-    }
-
-    function sync(force = false) {
-      const current = page();
-      const changed = current !== route;
-      const next = getModal();
-      const candidates = targets(next || root);
-      if (next !== modal) {
-        if (next && !modal) previous = active;
-        if (!next && !changed && candidates.includes(previous)) {
-          modal = next;
-          const target = previous;
-          previous = null;
-          return focus(target);
-        }
-        modal = next;
-        force = true;
+    function sync(force=false){
+      const current=page(),changed=current!==route,next=getModal();
+      if(changed){
+        route=current;waiting=null;
+        if(remember)try{waiting=JSON.parse(sessionStorage.getItem('kitsu-tv-focus:'+route));}catch{}
       }
-      route = current;
-      if (!force && !changed && candidates.includes(active)) return true;
-      const first = (!modal && restored(candidates)) ||
-        candidates.find(item => item.matches('[data-tv-entry]')) ||
-        candidates.find(item => item.matches('.mobile-nav [aria-current=page]')) || candidates[0];
-      if (!first && active) {
-        active.removeAttribute('data-tv-focus');
-        active = undefined;
+      if(next!==modal){
+        if(next&&!modal)previous=active;
+        modal=next;force=true;
+        if(!next&&!changed&&usable(previous))return focus(previous);
       }
+      if(waiting&&!modal){
+        const [key,n]=waiting;
+        const match=[...root.querySelectorAll(selector)].filter(el=>identity(el)===key)[n];
+        if(usable(match)){waiting=null;return focus(match);}
+      }
+      if(!force&&!changed&&usable(active)&&(!modal||modal.contains(active)))return true;
+      if(!force&&!changed&&!modal&&remember&&!waiting&&active){
+        try{waiting=JSON.parse(sessionStorage.getItem('kitsu-tv-focus:'+route));}catch{}
+      }
+      const list=targets(modal||root);
+      const first=list.find(e=>e.matches('[data-tv-entry]'))||
+        list.find(e=>e.matches('.nav [aria-current=page]'))||list[0];
+      if(!first){active?.removeAttribute('data-tv-focus');active=null;return false;}
       return focus(first);
     }
-
-    function move(axis) {
-      if (!sync()) return false;
-      const scope = modal || root;
-      const horizontal = axis === 'left' || axis === 'right';
-      const sign = axis === 'left' || axis === 'up' ? -1 : 1;
-      const group = horizontal && active.closest(rows);
-      const limit = group && scope.contains(group) ? group : scope;
-      const a = active.getBoundingClientRect();
-      let best;
-      let min = Infinity;
-      for (const candidate of targets(limit)) {
-        if (candidate === active) continue;
-        const b = candidate.getBoundingClientRect();
-        const lane = candidate.closest('.rail,.feature-track,.hero-track');
-        if (!horizontal && lane) {
-          const band = lane.getBoundingClientRect();
-          if (b.right <= band.left + 5 || b.left >= band.right - 5) continue;
+    function move(axis){
+      if(!sync())return false;
+      waiting=null;
+      const horizontal=axis==='left'||axis==='right',sign=axis==='left'||axis==='up'?-1:1;
+      const search=active.closest('.search');
+      if(search&&!horizontal){
+        const options=targets(search).filter(e=>e.matches('[role=option]'));
+        if(options.length){
+          const index=options.indexOf(active);
+          if(index>=0||sign>0)return focus(options[index+sign]||search.querySelector('input'));
         }
-        const forward = sign * (horizontal ? b.left + b.width / 2 - a.left - a.width / 2
-                                           : b.top + b.height / 2 - a.top - a.height / 2);
-        if (forward < 6) continue;
-        const overlap = horizontal ? Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)
-                                   : Math.min(a.right,b.right)-Math.max(a.left,b.left);
-        if (horizontal && overlap < Math.min(16, 0.4 * Math.min(a.height,b.height))) continue;
-        const lateral = horizontal ? Math.abs(b.top + b.height/2 - a.top - a.height/2)
-                                   : Math.abs(b.left + b.width/2 - a.left - a.width/2);
-        const rank = forward + lateral * (overlap > 3 ? 0.45 : 2.4) + (overlap > 3 ? 0 : 34);
-        if (rank < min) { min = rank; best = candidate; }
       }
-      if (best) { focus(best); save(); return true; }
-      if (!horizontal) {
-        const scroller = modal?.querySelector('.dialog,.drawer') || modal || doc.scrollingElement;
-        scroller?.scrollBy({top:sign * 135,behavior:'instant'});
+      if(axis==='down'&&active.closest('.header')&&!modal&&!search){
+        // Enter the actual playback actions instead of stepping through breadcrumbs and credits.
+        const actions=targets(root.querySelector('.detail-text')||doc.createDocumentFragment());
+        const play=actions.find(el=>el.matches('.au-watch')||
+          (el.matches('button.btn-primary')&&/^(Guarda|Riprendi|Continua)/i.test(el.textContent.trim())&&!/trailer/i.test(el.textContent)));
+        if(play)return focus(play);
+        const first=targets(root).find(e=>e.matches('.anime-page .ep-card .btn-primary,.anime-page .ep-card a,.anime-toggle [aria-current=page]'));
+        if(first)return focus(first);
       }
+      const group=horizontal&&active.closest(rows);
+      const scope=group&&(!modal||modal.contains(group))?group:modal||root;
+      const a=active.getBoundingClientRect(),header=active.closest('.header');
+      let best,score=Infinity;
+      for(const candidate of targets(scope)){
+        if(candidate===active)continue;
+        const b=candidate.getBoundingClientRect();
+        const lane=candidate.closest('.rail,.nav');
+        if(!horizontal&&lane){
+          const band=lane.getBoundingClientRect();
+          if(b.right<=band.left+8||b.left>=band.right-8)continue;
+        }
+        const dy=b.top+b.height/2-a.top-a.height/2,dx=b.left+b.width/2-a.left-a.width/2;
+        const forward=sign*(horizontal?dx:dy);
+        if(forward<6)continue;
+        const overlap=horizontal?Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top):Math.min(a.right,b.right)-Math.max(a.left,b.left);
+        if(horizontal&&overlap<Math.min(12,.4*Math.min(a.height,b.height)))continue;
+        if(!horizontal&&Math.abs(dy)<.42*Math.min(a.height,b.height))continue;
+        if(!horizontal&&sign>0&&!header&&candidate.closest('.header'))continue;
+        const lateral=Math.abs(horizontal?dy:dx);
+        // Prefer a card in the same column over a small action in the adjacent column.
+        let rank=forward+lateral*(overlap>2 ? .38 : 1.55)+(overlap>2?0:22);
+        if(!horizontal&&!header&&candidate.closest('.header')&&scrollY>8)rank+=innerHeight;
+        if(rank<score){score=rank;best=candidate;}
+      }
+      if(best)return focus(best);
+      if(!horizontal)(modal?.querySelector('.dialog,.drawer')||modal||doc.scrollingElement)?.scrollBy({top:sign*135,behavior:'instant'});
       return false;
     }
-
-    function point() {
-      if (!sync()) return null;
-      const rect = active.getBoundingClientRect();
-      const x = Math.max(2, Math.min(innerWidth - 2, rect.left + rect.width / 2));
-      const y = Math.max(2, Math.min(innerHeight - 2, rect.top + rect.height / 2));
-      const hit = doc.elementFromPoint(x,y);
-      if (hit && active.contains(hit)) { save(); return [x/innerWidth,y/innerHeight]; }
+    function point(){
+      if(!sync())return null;
+      waiting=null;
+      for(let attempt=0;attempt<2;attempt++){
+        const r=active.getBoundingClientRect();
+        const x=(r.left+r.right)/2,y=(r.top+r.bottom)/2;
+        if(x>0&&x<innerWidth&&y>0&&y<innerHeight&&active.contains(doc.elementFromPoint(x,y))){
+          save();return [x/innerWidth,y/innerHeight];
+        }
+        active.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+      }
       return null;
     }
-
-    function press() {
-      if (sync()) { save(); active.click(); }
+    function jump(selector){
+      const el=[...root.querySelectorAll(selector)].find(usable);
+      if(el){waiting=null;return focus(el);}
+      return false;
     }
-
-    function back() {
-      const editing = doc.activeElement;
-      if (editing?.matches('textarea,select,input:not([type=button]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=submit]),[contenteditable=true]')) {
-        editing.blur();
-        return true;
-      }
-      const open = getModal();
-      if (!open) return false;
-      const closer = targets(open).find(item => /^(chiudi\b|annulla\b|indietro\b|torna indietro\b|×$|✕$)/i.test(
-        (item.getAttribute('aria-label') || item.textContent).trim()));
-      if (closer) { closer.click(); return true; }
-      if (open.matches('.mobile-profile .menu')) {
-        open.closest('.mobile-profile')?.querySelector('button[aria-expanded=true]')?.click();
-        return true;
-      }
-      root.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    function press(){if(point())active.click();}
+    function back(){
+      if(doc.activeElement?.matches(editing)){doc.activeElement.blur();return true;}
+      const open=getModal();
+      if(!open)return false;
+      const closer=targets(open).find(item=>/^(chiudi\b|annulla\b|indietro\b|torna indietro\b|×$|✕$)/i.test(
+        (item.getAttribute('aria-label')||item.textContent).trim()));
+      if(closer)closer.click();
+      else if(open.matches('.menu,.popover'))(open.parentElement.querySelector('[aria-expanded=true]')||root).click();
+      else root.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
       return true;
     }
-
-    function schedule() {
-      if (lastFrame) return;
-      lastFrame = requestAnimationFrame(() => { lastFrame = 0; sync(); });
+    function schedule(){
+      if(!frame)frame=requestAnimationFrame(()=>{frame=0;sync();});
     }
-
-    root.addEventListener('focusin', event => {
-      if (!event.target.matches(selector) || !targets(modal || root).includes(event.target) || event.target === active) return;
-      active?.removeAttribute('data-tv-focus');
-      active = event.target;
-      active.setAttribute('data-tv-focus','');
-      save();
+    root.addEventListener('focusin',event=>{
+      const el=event.target;
+      if(el!==active&&el.matches(selector)&&usable(el)&&(!modal||modal.contains(el)))focus(el,false);
     });
     new MutationObserver(schedule).observe(root,{subtree:true,childList:true,attributes:true,
-      attributeFilter:['disabled','aria-hidden','hidden','open','inert']});
-    return { move, point, press, back, sync };
+      attributeFilter:['hidden','open','inert','aria-hidden','aria-expanded','disabled','aria-current']});
+    addEventListener('pagehide',save);
+    return {move,point,press,back,sync,jump};
   }
-  window.KitsuRemoteEngine = { createRemote };
+  window.KitsuRemoteEngine={createRemote};
 })();

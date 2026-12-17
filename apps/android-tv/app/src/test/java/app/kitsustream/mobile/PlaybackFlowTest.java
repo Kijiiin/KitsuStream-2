@@ -1,0 +1,106 @@
+package app.kitsustream.mobile;
+
+import androidx.webkit.JavaScriptReplyProxy;
+import org.json.*;
+import org.junit.*;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import static org.junit.Assert.*;
+import static app.kitsustream.mobile.PlaybackData.object;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.concurrent.ExecutorService;
+
+/** Keep WebView/network I/O isolated, and exercise the real activity's resume/finish transitions. */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk=34,qualifiers="w960dp-h540dp-land-television-mdpi")
+public class PlaybackFlowTest {
+    private MainActivity activity;
+    private static class Bridge extends JavaScriptReplyProxy {
+        JSONObject finish,progress;
+        @Override public void postMessage(String raw) {
+            try{
+                JSONObject message=new JSONObject(raw);
+                if("finish".equals(message.optString("event")))finish=message.getJSONObject("value");
+                if("animeProgress".equals(message.optString("event")))progress=message.getJSONObject("value");
+            }catch(JSONException bad){throw new AssertionError(bad);}
+        }
+        @Override public void postMessage(byte[] bytes){throw new AssertionError();}
+    }
+    private final Bridge bridge=new Bridge();
+    private Object field(Object host,String name,Object... value)throws Exception{
+        Field f=host.getClass().getDeclaredField(name);f.setAccessible(true);
+        if(value.length>0)f.set(host,value[0]);
+        return f.get(host);
+    }
+    private void invoke(String name,Object... params)throws Exception{
+        for(Method m:MainActivity.class.getDeclaredMethods()){
+            if(m.getName().equals(name)&&m.getParameterCount()==params.length){
+                m.setAccessible(true);m.invoke(activity,params);return;
+            }
+        }
+        fail(name);
+    }
+    @Before public void init()throws Exception{
+        activity=Robolectric.buildActivity(MainActivity.class).setup().get();
+        field(activity,"completionOwner","alice");field(activity,"homeChannel",bridge);
+        field(activity,"bridgesAvailable",false);
+        // Keep the worker occupied, supply deterministic next-episode data below.
+        ((ExecutorService)field(activity,"network")).execute(()->{
+            try{Thread.sleep(15000);}catch(InterruptedException ignored){}
+        });
+    }
+    @After public void close()throws Exception{
+        if(activity!=null)((ExecutorService)field(activity,"network")).shutdownNow();
+    }
+    private Object start(boolean auto)throws Exception{
+        PlaybackData.Tracking t=PlaybackData.Tracking.parse(object("owner","alice","target",
+            object("kind","tv","title","Serie","season",1,"episode",1,"tmdbId",42)));
+        activity.getSharedPreferences("tv-player",0).edit().putBoolean("autonext",auto).apply();
+        invoke("openPlayer","https://example.test/1",t,0L,true);
+        Object s=field(activity,"session");
+        field(s,"next",new PlaybackData.Next("https://example.test/2",t.at(1,2)));
+        invoke("refreshControls");
+        sample(s,84,false);
+        assertEquals(1,queue().length());
+        return s;
+    }
+    private void sample(Object s,int seconds,boolean ended)throws Exception{
+        invoke("sample",s,object("frame","mock","duration",1200,"seconds",seconds,"started",true,"justPaused",true,"paused",ended,"ended",ended).toString(),bridge);
+    }
+    private JSONArray queue()throws Exception{
+        return ((PlaybackData.Outbox)field(activity,"outbox")).read("alice");
+    }
+    private void finish(boolean ok)throws Exception{
+        assertNotNull(bridge.finish);
+        assertEquals("alice",bridge.finish.getString("owner"));
+        assertEquals(1,bridge.finish.getJSONObject("target").getInt("episode"));
+        invoke("finishResult",bridge.finish.getString("requestId"),object("ok",ok));
+    }
+    @Test public void manualNextWaitsForAckAndClearsProgress()throws Exception{
+        Object old=start(false);
+        invoke("advance");assertSame(old,field(activity,"session"));
+        finish(true);
+        Object next=field(activity,"session");
+        assertNotSame(old,next);assertEquals(2,((PlaybackData.Tracking)field(next,"tracking")).episode);
+        assertEquals(0,queue().length());
+    }
+    @Test public void endRequiresOptIn()throws Exception{
+        Object s=start(false);sample(s,1200,true);assertNull(bridge.finish);assertSame(s,field(activity,"session"));
+    }
+    @Test public void autoNextPreservesProgressOnFailureAndRetries()throws Exception{
+        Object old=start(true);sample(old,1200,true);finish(false);
+        assertSame(old,field(activity,"session"));assertEquals(1,queue().length());
+        invoke("advance");finish(true);assertNotSame(old,field(activity,"session"));assertEquals(0,queue().length());
+    }
+    @Test public void animeResumeAndNextUseIndependentStorage()throws Exception{
+        JSONObject d=new JSONObject("{owner:'alice',animeId:12,slug:'one-piece',n:1,lang:'ita',series:true,title:'One Piece',variants:[{id:50573,language:'ita'}]}");
+        invoke("playAnime",new AnimeEpisode(d,"alice"),0L);
+        Object s=field(activity,"session");
+        sample(s,140,false);assertEquals(140,bridge.progress.getInt("seconds"));assertEquals(0,queue().length());
+        field(s,"animeNext",new AnimeEpisode(new JSONObject(d.toString()).put("n",2),"alice"));
+        invoke("advance");assertEquals(0,bridge.progress.getInt("seconds"));assertTrue(bridge.progress.has("requestId"));
+    }
+}
