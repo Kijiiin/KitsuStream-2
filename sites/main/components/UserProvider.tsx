@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { usePathname } from "next/navigation";
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -76,14 +77,18 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
       setUser(u);
       unsubDoc?.();
       unsubDoc = undefined;
-      if (!u) {
-        setData(null);
-        setReady(true);
-        return;
-      }
+      setData(null);
+      setReady(!u);
+      if (!u) return;
       unsubDoc = onSnapshot(doc(db(), "users", u.uid), (snap) => {
+        if (auth().currentUser?.uid !== u.uid) return;
         const d = snap.data() as Partial<UserDoc> | undefined;
         setData({ list: [], folders: {}, ratings: {}, ...d } as UserDoc);
+        setReady(true);
+      }, error => {
+        if (auth().currentUser?.uid !== u.uid) return;
+        console.error("Profilo Firestore non disponibile", error.code);
+        setData(null);
         setReady(true);
       });
     });
@@ -98,26 +103,55 @@ export function UserProvider({ children }: { children: React.ReactNode }) {
   return <LibraryScope {...{ready, user, data}}>{children}</LibraryScope>;
 }
 
-// The original document stays in place. Anime has its own list, folders and ratings.
+type Profile = UserDoc & { animeLibrary?: Store };
+type AnimeSnapshot = { data: UserDoc } | { error: string };
+
 export function AnimeLibrary({ children }: { children: React.ReactNode }) {
+  const path = usePathname();
   const account = useUser();
-  const uid = account.user?.uid;
-  const [snapshot, setSnapshot] = useState<{uid: string; data: UserDoc | null} | null>(null);
-  useEffect(() => {
-    if (!uid) { setSnapshot(null); return; }
-    return onSnapshot(doc(db(), "users", uid, "libraries", "anime"), snap => {
-      const d = snap.data() as Partial<UserDoc> | undefined;
-      setSnapshot({ uid, data: {list: [], folders: {}, ratings: {}, ...d} });
-    }, () => setSnapshot({uid, data: null}));
-  }, [uid]);
-  const current = snapshot && snapshot.uid === uid ? snapshot : null;
-  if (current && !current.data) return <p className="container page" role="alert">Non riesco ad aprire la lista anime. Controlla la connessione e riprova.</p>;
-  return <LibraryScope key={uid || "guest"} anime ready={account.ready && (!uid || !!current)}
-    user={account.user} data={current?.data ?? null} name={account.username}>{children}</LibraryScope>;
+  // Le uscite e l'archivio non hanno bisogno di leggere la lista personale.
+  if (path === "/anime" || path === "/anime/archivio") return <>{children}</>;
+  return <AnimeScope key={account.user?.uid ?? "guest"} listPage={path.startsWith("/lista/")}>
+    {children}
+  </AnimeScope>;
 }
 
-function LibraryScope({children, ready, user, data, name, anime = false}: {
-  children: React.ReactNode; ready: boolean; user: User | null; data: UserDoc | null; name?: string; anime?: boolean
+function AnimeScope({ children, listPage }: { children: React.ReactNode; listPage: boolean }) {
+  const account = useUser();
+  const uid = account.user?.uid;
+  const embedded = (account.data as Profile | null)?.animeLibrary;
+  const [snapshot, setSnapshot] = useState<AnimeSnapshot | null>(null);
+  const [attempt, retry] = useState(0);
+  const subscribe = !!uid && account.ready && !embedded;
+  useEffect(() => {
+    if (!uid || !subscribe) return;
+    setSnapshot(null);
+    return onSnapshot(doc(db(), "users", uid, "libraries", "anime"), snap => {
+      const d = snap.data() as Partial<UserDoc> | undefined;
+      setSnapshot({ data: { list: [], folders: {}, ratings: {}, ...d } });
+    }, error => setSnapshot({ error: error.code }));
+  }, [uid, subscribe, attempt]);
+
+  // Alcuni progetti consentono solo users/{uid}. Usa il campo dedicato se la
+  // sottoraccolta è vietata. Gli errori di rete non cambiano la destinazione.
+  const error = snapshot && "error" in snapshot ? snapshot.error : null;
+  const inProfile = !!embedded || (error === "permission-denied" && !!account.data);
+  const data = inProfile ? embedded ?? { list: [], folders: {}, ratings: {} }
+    : snapshot && "data" in snapshot ? snapshot.data : null;
+  const alert = !inProfile && error ? (
+    <div role="alert" className="container page">
+      <p>{error === "permission-denied" ? "Firebase ha negato l’accesso alla lista anime."
+        : "Lista anime temporaneamente non disponibile."} ({error})</p>
+      <button className="btn btn-sm" onClick={() => account.data ? retry(n => n + 1) : window.location.reload()}>Riprova</button>
+    </div>
+  ) : null;
+  if (listPage && alert) return alert;
+  return <LibraryScope anime inProfile={inProfile} ready={account.ready && (!uid || !!data || !!error)}
+    user={account.user} data={data} name={account.username}>{alert}{children}</LibraryScope>;
+}
+
+function LibraryScope({children, ready, user, data, name, anime = false, inProfile = false}: {
+  children: React.ReactNode; ready: boolean; user: User | null; data: UserDoc | null; name?: string; anime?: boolean; inProfile?: boolean
 }) {
   const username = name || data?.username || user?.email?.split("@")[0] || "";
   const backupKey = (anime ? "anime:" : "") + (user?.uid || "");
@@ -141,22 +175,27 @@ function LibraryScope({children, ready, user, data, name, anime = false}: {
   const mutate = useCallback(
     async (action: BackupAction, details: string, source: string, fn: (s: Store) => Store | void) => {
       if (!user) throw new Error("Devi accedere");
+      if (!ready || !data) throw new Error("Lista non disponibile. Riprova tra poco.");
       if (data) saveBackup(user, username, action, details, source, data.list, data.folders ?? {}, backupKey);
-      const ref = reference(user.uid);
+      const ref = inProfile ? doc(db(), "users", user.uid) : reference(user.uid);
       await runTransaction(db(), async (tx) => {
         const snap = await tx.get(ref);
-        const d = (snap.data() ?? {}) as Partial<UserDoc>;
+        const docData = snap.data() as Partial<Profile> | undefined;
+        const d: Partial<UserDoc> = (inProfile ? docData?.animeLibrary : docData) ?? {};
         const store: Store = {
           list: [...(d.list ?? [])],
           folders: Object.fromEntries(Object.entries(d.folders ?? {}).map(([k, v]) => [k, [...v]])),
           ratings: { ...(d.ratings ?? {}) },
         };
         const next = fn(store) ?? store;
-        if (snap.exists()) tx.update(ref, { list: next.list, folders: next.folders, ratings: next.ratings });
+        if (inProfile) {
+          // Sostituisci solo la mappa anime, anche quando si elimina una cartella.
+          tx.set(ref, { animeLibrary: next }, { mergeFields: ["animeLibrary"] });
+        } else if (snap.exists()) tx.update(ref, { list: next.list, folders: next.folders, ratings: next.ratings });
         else tx.set(ref, { list: next.list, folders: next.folders, ratings: next.ratings, email: user.email, username, createdAt: new Date() });
       });
     },
-    [user, data, username, reference, backupKey],
+    [user, data, username, reference, backupKey, inProfile, ready],
   );
 
   /** Toglie gli elementi da lista e cartelle, restituendo quelli tolti. */
