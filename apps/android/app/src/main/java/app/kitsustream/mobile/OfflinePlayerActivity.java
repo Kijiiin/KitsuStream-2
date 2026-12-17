@@ -209,7 +209,10 @@ public final class OfflinePlayerActivity extends Activity {
         setupActions(file);
         if(state==null)position=resume.read(resumeIdentity,resumeUri);
         else suppressCheckpoint=state.getBoolean("suppressCheckpoint");
-        fullscreen(state!=null && state.getBoolean("expanded"));
+        if(state!=null){
+            fullscreen(state.getBoolean("expanded"));
+            cinema.restoreFullscreenPending(state.getBoolean("fullscreenPending"));
+        }
         if(!BuildConfig.MOBILE_COMPAT)new Thread(()->readNames(file),"KitsuTrackNames").start();
     }
 
@@ -244,7 +247,8 @@ public final class OfflinePlayerActivity extends Activity {
         player.addListener(new Player.Listener(){
             @Override public void onIsPlayingChanged(boolean active){
                 surface.setKeepScreenOn(active);
-                if(!active)savePoint();
+                if(active)cinema.onPlaybackStarted();
+                else savePoint();
             }
             @Override public void onPlaybackStateChanged(int state){
                 if(state==Player.STATE_ENDED){
@@ -324,6 +328,7 @@ public final class OfflinePlayerActivity extends Activity {
         super.onSaveInstanceState(out);
         out.putBoolean("suppressCheckpoint",suppressCheckpoint);
         out.putBoolean("expanded",expanded);
+        out.putBoolean("fullscreenPending",cinema.fullscreenPending());
         out.putLong("position",player==null?position:player.getCurrentPosition());
         out.putBoolean("playing",player==null?playing:player.getPlayWhenReady());
         out.putString("audio",chosenAudio);out.putString("text",chosenText);

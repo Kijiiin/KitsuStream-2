@@ -21,21 +21,42 @@ final class CinemaControls extends FrameLayout {
     }
     static final int ACCENT=0xffe5ccff, INK=0xff27163a, PANEL=0xff20192d;
     private final FrameLayout chrome;
-    private Button fullscreenButton, auto;
-    private boolean series;
+    private Button fullscreenButton, auto, autoFullscreen;
+    private final Runnable fullscreen;
+    private boolean series,expanded,fullscreenPending;
     void series(boolean enabled){
         series=enabled;
         auto.setVisibility(series?VISIBLE:GONE);
         requestLayout();
-        updateSwitch();
+        updateSwitch(auto,autoEnabled());
     }
     boolean autoEnabled(){
         return series && getContext().getSharedPreferences("cinema",0).getBoolean("autoNext",false);
     }
-    private void updateSwitch(){
-        boolean on=autoEnabled();
-        auto.setContentDescription("AutoNext "+(on?"attivo":"disattivato"));
-        auto.setCompoundDrawablesWithIntrinsicBounds(null,null,new Icon(true,on),null);
+    boolean autoFullscreenEnabled(){
+        return getContext().getSharedPreferences("cinema",0).getBoolean("autoFullscreen",false);
+    }
+    private void updateSwitch(Button button,boolean on){
+        button.setContentDescription(button.getText()+" "+(on?"attivo":"disattivato"));
+        button.setCompoundDrawablesWithIntrinsicBounds(null,null,new Icon(true,on),null);
+    }
+    private void toggleAutoFullscreen(){
+        boolean enabled=!autoFullscreenEnabled();
+        getContext().getSharedPreferences("cinema",0).edit().putBoolean("autoFullscreen",enabled).apply();
+        updateSwitch(autoFullscreen,enabled);
+        fullscreenPending=enabled&&!expanded;
+        if(running)onPlaybackStarted();
+    }
+    // Only the first play of this video can expand it. Back, pauses, seeks and
+    // changing audio must not undo the user's choice for the current video.
+    void onPlaybackStarted(){
+        if(!fullscreenPending||fullscreen==null)return;
+        fullscreenPending=false;
+        if(!expanded)fullscreen.run();
+    }
+    boolean fullscreenPending(){return fullscreenPending;}
+    void restoreFullscreenPending(boolean pending){
+        fullscreenPending=pending&&!expanded&&autoFullscreenEnabled();
     }
     private final class Icon extends android.graphics.drawable.Drawable {
         final boolean toggle,on;
@@ -67,7 +88,7 @@ final class CinemaControls extends FrameLayout {
     Button watched,next;
     private final Button play,audio;
     private final TextView elapsed,total,heading,seriesName,finish,compactFinish;
-    private final LinearLayout head,top,center;
+    private final LinearLayout head,top,center,buttons,switches,options;
     private final View balance;
     private final java.text.SimpleDateFormat hour=new java.text.SimpleDateFormat("HH:mm",Locale.ITALY);
     private long finishMinute=-1;
@@ -80,6 +101,7 @@ final class CinemaControls extends FrameLayout {
     CinemaControls(Activity activity,String title,String episode,Actions actions,Runnable back,Runnable fullscreen){
         super(activity);
         this.actions=actions;
+        this.fullscreen=fullscreen;
         setOnClickListener(v -> showControls(!chromeVisible()));
         setContentDescription("Mostra o nascondi i comandi Cinema");
         chrome=new FrameLayout(activity);
@@ -111,7 +133,7 @@ final class CinemaControls extends FrameLayout {
         middle.setMargins(dp(14),0,dp(14),0);center.addView(play,middle);
         center.addView(button("+10","Avanti di 10 secondi",()->seek(position+10),false),dp(52),dp(50));
         Button skip=button("+85 s","Avanti di 85 secondi",()->seek(position+85),false);
-        skip.setTypeface(Typeface.DEFAULT_BOLD);skip.setSingleLine();
+        skip.setTypeface(Typeface.DEFAULT_BOLD);skip.setMaxLines(1);
         skip.setAutoSizeTextTypeUniformWithConfiguration(11,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         ((GradientDrawable)skip.getBackground()).setStroke(dp(1),0x6ae5ccff);
         LinearLayout.LayoutParams skipSize=new LinearLayout.LayoutParams(dp(56),dp(50));
@@ -132,28 +154,37 @@ final class CinemaControls extends FrameLayout {
                 if(user){elapsed.setText(clock(length*value/10000));if(!dragging)seek(length*value/10000);}
             }
         });
-        LinearLayout buttons=row();buttons.setGravity(Gravity.END);foot.addView(buttons);
+        buttons=row();buttons.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);foot.addView(buttons);
         compactFinish=text("",15);compactFinish.setTextColor(ACCENT);
         compactFinish.setSingleLine();compactFinish.setTypeface(Typeface.DEFAULT_BOLD);
         buttons.addView(compactFinish,new LinearLayout.LayoutParams(0,-2,1));
+        switches=row();options=row();
+        buttons.addView(switches,new LinearLayout.LayoutParams(-2,-2));
+        buttons.addView(options,new LinearLayout.LayoutParams(-2,-2));
+        autoFullscreen=button("AutoFullscreen","AutoFullscreen",this::toggleAutoFullscreen,false);
+        autoFullscreen.setVisibility(fullscreen!=null?VISIBLE:GONE);
+        fullscreenPending=autoFullscreenEnabled();
+        updateSwitch(autoFullscreen,fullscreenPending);
         auto=button("AutoNext","AutoNext",()->{
             getContext().getSharedPreferences("cinema",0).edit().putBoolean("autoNext",!autoEnabled()).apply();
-            updateSwitch();
+            updateSwitch(auto,autoEnabled());
         },false);
         series(false);
         audio=button("Audio e sottotitoli","Audio e sottotitoli",actions::tracks,false);
         audio.setCompoundDrawablesWithIntrinsicBounds(new Icon(false,false),null,null,null);
-        for(Button b:new Button[]{auto,audio}){
-            b.setSingleLine();b.setTypeface(Typeface.DEFAULT_BOLD);
+        for(Button b:new Button[]{autoFullscreen,auto,audio}){
+            // setSingleLine enables horizontal scrolling, so auto-size would
+            // measure an unbounded line instead of the available button width.
+            b.setMaxLines(1);b.setHorizontallyScrolling(false);b.setTypeface(Typeface.DEFAULT_BOLD);
             b.setCompoundDrawablePadding(dp(5));
             b.setAutoSizeTextTypeUniformWithConfiguration(9,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             ((GradientDrawable)b.getBackground()).setStroke(dp(1),0x1fe5ccff);
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(48));
-            lp.setMarginEnd(dp(5));buttons.addView(b,lp);
+            (b==audio?options:switches).addView(b,lp);
         }
         if(fullscreen!=null){
             fullscreenButton=button("⛶","Schermo intero",fullscreen,false);
-            buttons.addView(fullscreenButton,dp(48),dp(48));
+            options.addView(fullscreenButton,dp(48),dp(48));
             enableVideoTaps(fullscreen);
         }
     }
@@ -168,24 +199,46 @@ final class CinemaControls extends FrameLayout {
     @Override protected void onMeasure(int widthSpec,int heightSpec){
         // Keep the tap targets and the timeline apart on short landscape screens.
         int height=MeasureSpec.getSize(heightSpec),width=MeasureSpec.getSize(widthSpec);
-        // Measure the actions in this pass so the very first frame after rotation is usable.
-        int available=Math.max(0,width-dp(fullscreenButton==null?40:88));
-        int switchWidth=series?Math.min(dp(128),Math.round(available*.395f)):0;
-        auto.getLayoutParams().width=switchWidth;
-        audio.getLayoutParams().width=Math.min(dp(192),available-switchWidth);
-        boolean compact=height<dp(316);
-        boolean tiny=height<dp(245);
+        // Keep the switches adjacent. On a phone in portrait, put audio and
+        // the manual fullscreen button below them rather than shrinking labels.
+        boolean hasFull=fullscreenButton!=null;
+        boolean stacked=hasFull&&width<dp(series?500:390);
+        boolean inlineTime=width>=dp(560);
+        int gap=dp(5), available=Math.max(0,width-2*dp(14));
+        buttons.setOrientation(stacked?LinearLayout.VERTICAL:LinearLayout.HORIZONTAL);
+        options.setPaddingRelative(!stacked&&(series||hasFull)?gap:0,stacked?gap:0,0,0);
+        ((LinearLayout.LayoutParams)autoFullscreen.getLayoutParams()).rightMargin=series?gap:0;
+        ((LinearLayout.LayoutParams)audio.getLayoutParams()).rightMargin=hasFull?gap:0;
+        int manual=hasFull?dp(48)+gap:0;
+        int fullWidth=0,nextWidth=0,audioWidth;
+        if(stacked){
+            int space=Math.max(0,available-(series?gap:0));
+            fullWidth=series?Math.round(space*.56f):space;
+            nextWidth=space-fullWidth;
+            audioWidth=Math.max(0,available-manual);
+        }else{
+            int space=Math.max(0,available-manual-(inlineTime?dp(110):0)
+                    -(hasFull?gap:0)-(series?gap:0));
+            if(hasFull)fullWidth=Math.min(dp(164),Math.round(space*(series?.35f:.47f)));
+            if(series)nextWidth=Math.min(dp(128),Math.round((space-fullWidth)*.40f));
+            audioWidth=Math.min(dp(192),space-fullWidth-nextWidth);
+        }
+        autoFullscreen.getLayoutParams().width=fullWidth;
+        auto.getLayoutParams().width=nextWidth;
+        audio.getLayoutParams().width=audioWidth;
+        int extra=stacked?dp(48)+gap:0;
+        boolean compact=height-extra<dp(316);
+        boolean tiny=height-extra<dp(245);
         balance.setVisibility(width>=dp(320)?VISIBLE:GONE);
         top.setVisibility(compact?GONE:VISIBLE);
         head.setVisibility(tiny?GONE:VISIBLE);
         heading.setTextSize(compact?17:22);
-        boolean inlineTime=width>=dp(560);
         compactFinish.setVisibility(inlineTime?VISIBLE:GONE);
         finish.setVisibility(inlineTime||compact?GONE:VISIBLE);
         LayoutParams pos=(LayoutParams)center.getLayoutParams();
         pos.gravity=tiny?Gravity.TOP|Gravity.CENTER_HORIZONTAL:Gravity.CENTER;
-        pos.topMargin=tiny?Math.max(0,(height-dp(156))/2):0;
-        pos.bottomMargin=compact&&!tiny?dp(30):0;
+        pos.topMargin=tiny?Math.max(0,(height-extra-dp(156))/2):0;
+        pos.bottomMargin=tiny?0:extra+(compact?dp(30):0);
         super.onMeasure(widthSpec,heightSpec);
     }
     private void enableVideoTaps(Runnable fullscreen) {
@@ -211,7 +264,11 @@ final class CinemaControls extends FrameLayout {
         });
     }
 
-    void fullscreenLabel(boolean expanded){fullscreenButton.setContentDescription(expanded?"Esci da schermo intero":"Schermo intero");}
+    void fullscreenLabel(boolean expanded){
+        this.expanded=expanded;
+        fullscreenPending=false;
+        fullscreenButton.setContentDescription(expanded?"Esci da schermo intero":"Schermo intero");
+    }
     LinearLayout offlineActions(Runnable mark,Runnable advance){
         LinearLayout row=row();row.setBackgroundColor(PlayerControls.BACKGROUND);
         row.setPadding(dp(10),dp(6),dp(10),dp(8));
@@ -247,6 +304,7 @@ final class CinemaControls extends FrameLayout {
     private void schedule(){removeCallbacks(hide);if(running && !dragging && chromeVisible() && !((android.view.accessibility.AccessibilityManager)getContext().getSystemService(android.content.Context.ACCESSIBILITY_SERVICE)).isTouchExplorationEnabled())postDelayed(hide,4800);}
     void showControls(boolean visible){chrome.setVisibility(visible?VISIBLE:GONE);schedule();}
     void update(double seconds,double duration,boolean active){
+        if(active)onPlaybackStarted();
         length=Math.max(0,duration);position=seconds;
         if(!dragging){elapsed.setText(clock(seconds));bar.setProgress(length>0?(int)(seconds*10000/length):0);}
         total.setText(clock(length));bar.setEnabled(length>0);

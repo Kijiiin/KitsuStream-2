@@ -647,8 +647,12 @@ public final class MainActivity extends Activity {
                     long position=c.resumeReady?c.position:c.startAt;
                     other.data.put("watched",c.completed);
                     boolean expanded=c.expanded;
+                    boolean pending=c.cinema.fullscreenPending();
                     closePlayer();playAnime(other,position);
-                    if(expanded&&session!=null)expandCinema(session,true);
+                    if(session!=null){
+                        if(expanded)expandCinema(session,true);
+                        else session.cinema.restoreFullscreenPending(pending);
+                    }
                 }catch(Exception ignored){Toast.makeText(this,"Versione non disponibile",Toast.LENGTH_SHORT).show();}
             });
             if(!"ita".equals(episode.lang())&&(subs==null||subs.length()<2))panel.notice("Sottotitoli italiani inclusi nel video");
@@ -704,10 +708,12 @@ public final class MainActivity extends Activity {
                     duration <= current.duration) return;
             current.frame = frame;
             current.mediaChannel=reply;
-            if(!pipChromeHidden && !current.providerMode && current.cinema!=null){
+            if(!pipChromeHidden && !isInPictureInPictureMode() && fullscreenView==null &&
+                    !current.providerMode && current.cinema!=null){
                 if(current.cinema.getVisibility()!=View.VISIBLE)cinemaCommand(current,"controls",0);
                 current.cinema.setVisibility(View.VISIBLE);
-                current.cinema.update(seconds,duration,!sample.optBoolean("paused"));
+                current.cinema.update(seconds,duration,sample.optBoolean("playing") &&
+                        !sample.optBoolean("paused") && !sample.optBoolean("ended"));
             }
             current.player.setKeepScreenOn(sample.optBoolean("playing"));
             current.duration = duration;

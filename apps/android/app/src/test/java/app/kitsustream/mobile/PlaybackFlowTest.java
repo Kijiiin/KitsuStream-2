@@ -93,6 +93,82 @@ public class PlaybackFlowTest {
         Object next=field(activity,"session");assertNotSame(old,next);
         assertEquals(true,field(next,"expanded"));assertEquals(0,queue().length());
     }
+    private void playing(Object s,double duration,boolean active)throws Exception{
+        invoke("sample",s,object("frame","mock","duration",duration,"seconds",2,
+                "started",active,"playing",active,"paused",!active,"ended",false).toString(),bridge);
+    }
+    private void enableFullscreen(){
+        activity.getSharedPreferences("cinema",0).edit().putBoolean("autoFullscreen",true).apply();
+    }
+    @Test public void movieWaitsForMainVideoAndHonorsBack()throws Exception{
+        enableFullscreen();
+        PlaybackData.Tracking movie=PlaybackData.Tracking.parse(object("owner","alice","target",
+            object("kind","movie","title","Film","tmdbId",23)));
+        invoke("openPlayer","https://example.test/film",movie,0L,true);
+        Object s=field(activity,"session");
+        playing(s,20,true);playing(s,5400,false);
+        assertEquals(false,field(s,"expanded"));
+        playing(s,5400,true);assertEquals(true,field(s,"expanded"));
+        PlayerControls controls=(PlayerControls)field(activity,"controls");
+        assertEquals(android.view.View.GONE,controls.toolbar.getVisibility());
+        activity.onBackPressed();
+        assertSame(s,field(activity,"session"));
+        assertEquals(android.view.View.VISIBLE,controls.toolbar.getVisibility());
+        playing(s,5400,false);playing(s,5400,true);
+        assertEquals(false,field(s,"expanded"));
+    }
+    @Test public void automaticFullscreenOnEachEpisodeAndAutoNext()throws Exception{
+        enableFullscreen();Object old=start(true);
+        playing(old,1200,true);assertEquals(true,field(old,"expanded"));
+        activity.onBackPressed();
+        sample(old,1200,true);finish(true);
+        Object next=field(activity,"session");
+        assertNotSame(old,next);assertEquals(false,field(next,"expanded"));
+        playing(next,1200,true);assertEquals(true,field(next,"expanded"));
+    }
+    @Test public void animeDefersFullscreenInPipAndKeepsManualExit()throws Exception{
+        enableFullscreen();
+        JSONObject data=new JSONObject("{owner:'alice',animeId:12,slug:'one-piece',n:1,lang:'ita',series:true,title:'One Piece',variants:[{id:50573,language:'ita'},{id:5987,language:'jpn'}]}");
+        AnimeEpisode episode=new AnimeEpisode(data,"alice");
+        invoke("playAnime",episode,0L);
+        Object s=field(activity,"session");
+        invoke("setPipChromeHidden",true);
+        playing(s,1500,true);assertEquals(false,field(s,"expanded"));
+        invoke("setPipChromeHidden",false);
+        playing(s,1500,true);assertEquals(true,field(s,"expanded"));
+        activity.onBackPressed();
+        assertFalse(((CinemaControls)field(s,"cinema")).fullscreenPending());
+        invoke("setPipChromeHidden",true);invoke("setPipChromeHidden",false);
+        playing(s,1500,true);assertEquals(false,field(s,"expanded"));
+        // A different anime language creates a new WebView for the same episode.
+        invoke("streamTracks",s,new JSONObject());
+        android.app.Dialog dialog=(android.app.Dialog)field(s,"audio");
+        java.util.ArrayList<android.view.View> fields=new java.util.ArrayList<>();
+        dialog.getWindow().getDecorView().findViewsWithText(fields,"Italiano",android.view.View.FIND_VIEWS_WITH_TEXT);
+        assertFalse(fields.isEmpty());
+        fields.get(0).performClick();
+        android.widget.PopupMenu popup=org.robolectric.shadows.ShadowPopupMenu.getLatestPopupMenu();
+        assertNotNull(popup);
+        org.robolectric.Shadows.shadowOf(popup).getOnMenuItemClickListener()
+                .onMenuItemClick(popup.getMenu().getItem(1));
+        Object switched=field(activity,"session");
+        assertNotSame(s,switched);
+        assertEquals("jpn",((AnimeEpisode)field(switched,"anime")).lang());
+        playing(switched,1500,true);
+        assertEquals(false,field(switched,"expanded"));
+    }
+    @Test public void manualNextRespectsFullscreenPreferenceWithoutAutoNext()throws Exception{
+        enableFullscreen();
+        Object first=start(false);
+        playing(first,1200,true);assertEquals(true,field(first,"expanded"));
+        activity.onBackPressed();
+        invoke("advance");finish(true);
+        Object next=field(activity,"session");
+        assertNotSame(first,next);
+        assertEquals(false,field(next,"expanded"));
+        playing(next,1200,true);assertEquals(true,field(next,"expanded"));
+        assertFalse(((CinemaControls)field(next,"cinema")).autoEnabled());
+    }
     @Test public void pipIgnoresUnrelatedClips(){
         PipPlayback pip=new PipPlayback();
         assertTrue(pip.update("episode",1430,true,1280,720,1));

@@ -84,6 +84,60 @@ public class CinemaTouchTest {
         create();assertTrue(controls.autoEnabled());controls.series(false);assertFalse(controls.autoEnabled());
         assertTrue(visible().stream().noneMatch(t->t.getText().toString().equals("AutoNext")));
     }
+    @Test public void autoFullscreenIndependentAndRetainedForMovies(){
+        assertFalse(controls.autoFullscreenEnabled());
+        named("AutoFullscreen").performClick();
+        assertTrue(controls.autoFullscreenEnabled());
+        assertTrue(named("AutoFullscreen").getContentDescription().toString().endsWith(" attivo"));
+        assertFalse(controls.autoEnabled());
+        assertEquals(1,full);
+        named("AutoNext").performClick();
+        controls.update(48,1200,true);
+        assertEquals(1,full);
+        create();
+        assertEquals(2,full);
+        controls.series(false);
+        assertTrue(controls.autoFullscreenEnabled());
+        named("AutoFullscreen").performClick();
+        assertFalse(controls.autoFullscreenEnabled());
+        create();
+        assertEquals(2,full);
+        assertTrue(controls.autoEnabled());
+    }
+    @Test public void fullscreenWaitsForPlayAndRespectsManualExit(){
+        controls.update(60,1200,false);
+        named("AutoFullscreen").performClick();
+        assertEquals(0,full);
+        controls.update(61,1200,true);
+        assertEquals(1,full);
+        controls.fullscreenLabel(true);
+        controls.fullscreenLabel(false);
+        controls.update(62,1200,false);
+        controls.update(82,1200,true);
+        layout(844,306);layout(390,720);
+        controls.onPlaybackStarted();
+        assertEquals(1,full);
+        assertTrue(controls.autoFullscreenEnabled());
+    }
+    private int[] location(View view){
+        int[] p=new int[2];view.getLocationInWindow(p);return p;
+    }
+    @Test public void switchesStaySideBySideAfterRotation(){
+        for(int[] size:new int[][]{{320,510},{390,720},{499,710},{500,380},{560,355},{640,315},{844,306},{390,720}}){
+            layout(size[0],size[1]);
+            TextView left=named("AutoFullscreen"),right=named("AutoNext"),audio=named("Audio e sottotitoli");
+            int[] l=location(left),r=location(right),a=location(audio);
+            assertEquals(l[1],r[1]);
+            assertTrue(l[0]+left.getWidth()<=r[0]);
+            assertTrue(a[1]>=r[1]+right.getHeight()||a[0]>=r[0]+right.getWidth());
+            assertTrue(a[0]+audio.getWidth()<=location(named("⛶"))[0]);
+            assertTrue("switch width "+size[0],left.getWidth()>=120&&right.getWidth()>=88);
+            for(TextView label:new TextView[]{left,right,audio,named("+85 s")}){
+                assertNotNull(label.getLayout());
+                assertTrue(label.getText().toString(),label.getLayout().getWidth()<=label.getWidth());
+            }
+        }
+    }
     @Test public void phoneAndTabletButtonsFit(){
         for(int[] size:new int[][]{{320,510},{390,720},{720,231},{844,306},{768,948}}){
             layout(size[0],size[1]);
@@ -95,7 +149,7 @@ public class CinemaTouchTest {
                 assertTrue(label,xy[0]>=0&&xy[1]>=0&&xy[0]+v.getWidth()<=size[0]&&xy[1]+v.getHeight()<=size[1]);
                 assertTrue(label,v.getHeight()>=44&&v.getWidth()>=44);count++;
             }
-            assertEquals(7,count);
+            assertEquals(8,count);
             assertTrue(visible().stream().anyMatch(t->t.getText().toString().startsWith("Fine alle ")));
         }
     }
