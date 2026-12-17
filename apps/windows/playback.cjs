@@ -70,7 +70,7 @@ function probeVideos() {
 }
 
 // Runs in the selected video frame, which can be a cross-origin embed.
-async function controlVideo({ index, duration, command, value }) {
+async function controlVideo({ index, duration, command, value, anime }) {
   const video = document.querySelectorAll("video")[index];
   if (!video || !Number.isFinite(video.duration) || Math.abs(video.duration - duration) > 0.25) return null;
   if (command === "cinema") {
@@ -84,6 +84,26 @@ async function controlVideo({ index, duration, command, value }) {
         ".video-js:has(video[data-kitsu-cinema]) :is(.vjs-control-bar,.vjs-big-play-button)",
         ".plyr:has(video[data-kitsu-cinema]) :is(.plyr__controls,.plyr__control--overlaid)",
       ].join(",") + "{display:none!important}";
+      if (anime) {
+        // The embed can keep its previous pixel height while the window resizes.
+        // Keep the entire player (including its captions) inside the new viewport.
+        style.textContent += `
+          html:has(video[data-kitsu-cinema]), body:has(video[data-kitsu-cinema]) {
+            overflow: hidden !important;
+          }
+          .jwplayer:has(video[data-kitsu-cinema]) {
+            position: fixed !important;
+            inset: 0 !important;
+            margin: 0 !important;
+            width: 100% !important;
+            height: 100% !important;
+          }
+          video[data-kitsu-cinema] {
+            object-fit: contain !important;
+            object-position: center !important;
+          }
+        `;
+      }
       document.head.append(style);
     }
     video.toggleAttribute("data-kitsu-cinema", value);
@@ -159,7 +179,7 @@ async function controlVideo({ index, duration, command, value }) {
 async function sendVideoCommand(target, command, value) {
   if (!target) return null;
   const { frame, index, duration } = target;
-  const args = JSON.stringify({ index, duration, command, value });
+  const args = JSON.stringify({ index, duration, command, value, anime: target.anime });
   try {
     return await withTimeout(frame.executeJavaScript("(" + controlVideo + ")(" + args + ")", true), 2);
   } catch {
@@ -197,7 +217,8 @@ function trackPlayback(contents, { startAt, tracking, save, onNearEnd, onVideo, 
   let lastWrite = Date.now();
   let selected = null;
   let paused = false;
-  let resumeReady = !positive(startAt);
+  let resumeReady = !tracking?.anime && !positive(startAt);
+  let animeSeekAttempts = 0;
   let sampleInFlight = null;
   let timer;
   let cinemaEnabled = false;
@@ -221,7 +242,7 @@ function trackPlayback(contents, { startAt, tracking, save, onNearEnd, onVideo, 
     const reports = await Promise.all(frames.map(async (frame) => {
       try {
         const videos = await withTimeout(frame.executeJavaScript("(" + probeVideos + ")()"));
-        return Array.isArray(videos) ? videos.map((video) => ({ ...video, frame })) : [];
+        return Array.isArray(videos) ? videos.map((video) => ({ ...video, frame, anime: tracking?.anime === true })) : [];
       } catch {
         return [];
       }
@@ -252,6 +273,18 @@ function trackPlayback(contents, { startAt, tracking, save, onNearEnd, onVideo, 
       onVideo({ duration, seconds, paused, volume, muted, playbackRate });
     }
 
+    // The embed can reopen at its own previous timestamp, even for a different
+    // profile. The saved position in KitsuStream takes priority in both directions.
+    if (!resumeReady && tracking?.anime) {
+      const desired = positive(startAt) && startAt < current.duration ? startAt : 0;
+      if (Math.abs(current.seconds - desired) <= 3 || animeSeekAttempts >= 4) {
+        resumeReady = true;
+      } else {
+        animeSeekAttempts++;
+        await sendVideoCommand(current, "seek", desired);
+        return;
+      }
+    }
     if (!resumeReady) {
       if (current.seconds >= startAt - 2 && current.duration > startAt) {
         resumeReady = true;
@@ -291,6 +324,7 @@ function trackPlayback(contents, { startAt, tracking, save, onNearEnd, onVideo, 
     },
     async command(command, value) {
       const target = selected;
+      if (target && tracking?.anime && (command === "seek" || command === "skip")) resumeReady = true;
       const result = await sendVideoCommand(target, command, value);
       if (target !== selected && target?.frame !== selected?.frame) return null;
       if (command !== "tracks" && timer) void tick();

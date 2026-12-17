@@ -13,6 +13,37 @@ const ACTION_ORIGIN = "https://kitsustream.invalid";
 const GO_BACK = "https://kitsustream.invalid/back";
 const BACKGROUND = "#15122e";
 const SCROLLBARS = "html, * { scrollbar-color: #ab83d9 #211a39 !important; scrollbar-width: thin !important; }";
+// AnimeUnity scales its entire page on large screens. A fixed iframe would
+// inherit that zoom as well, cropping the right and bottom of the picture.
+const ANIME_EMBED = 'iframe[src^="https://vixcloud.cc/embed/"]';
+const ANIME_PLAYER_CSS = `
+  html:has(${ANIME_EMBED}), body:has(${ANIME_EMBED}) {
+    --page-zoom: 1 !important;
+    zoom: 1 !important;
+    overflow: hidden !important;
+    background: black !important;
+  }
+  body *:has(${ANIME_EMBED}) {
+    transform: none !important;
+    contain: none !important;
+    filter: none !important;
+    isolation: auto !important;
+    z-index: auto !important;
+    overflow: visible !important;
+  }
+  ${ANIME_EMBED} {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    border: 0 !important;
+    margin: 0 !important;
+    background: black !important;
+    z-index: 2147483647 !important;
+  }
+`;
 const webPreferences = {
   nodeIntegration: false,
   contextIsolation: true,
@@ -147,6 +178,13 @@ function openHome() {
   let playback = null;
   let closingPlayer = null;
   const autoNextFile = path.join(app.getPath("userData"), "auto-next.json");
+  const jumpKeyFile = path.join(app.getPath("userData"), "skip-85-key.json");
+  const validJumpKey = value => typeof value === "string" && /^(?:[A-Z0-9])?$/.test(value) && !["K", "M", "F"].includes(value);
+  let jumpKey = "S";
+  try {
+    const saved = JSON.parse(fs.readFileSync(jumpKeyFile, "utf8"));
+    if (validJumpKey(saved)) jumpKey = saved;
+  } catch { /* First launch or missing preference. */ }
   let autoNext = false;
   try {
     autoNext = JSON.parse(fs.readFileSync(autoNextFile, "utf8")) === true;
@@ -454,6 +492,16 @@ function openHome() {
     contents.on("before-input-event", handleKeys);
     contents.ipc.on("cinema:command", async (event, command, value) => {
       if (cinema?.view !== view || closingPlayer || event.senderFrame !== contents.mainFrame) return;
+      if (command === "jump-key") {
+        if (!validJumpKey(value)) return;
+        jumpKey = value;
+        let persisted = true;
+        try {
+          fs.writeFileSync(jumpKeyFile, JSON.stringify(jumpKey));
+        } catch { persisted = false; }
+        contents.send("cinema:jump-key", jumpKey, persisted);
+        return;
+      }
       if (command === "auto-next") {
         if (!completion?.next || !allowedCompletion() ||
             typeof value !== "boolean") return;
@@ -506,6 +554,7 @@ function openHome() {
     });
     void contents.loadFile(path.join(__dirname, "cinema.html"), {
       query: {
+        jumpKey,
         title: target?.kind === "tv" ? `Episodio ${target.episode}` : target?.title || "",
         episode: target?.kind === "tv" ? `${target.title}  ·  ${nextEpisodeLabel(target)}` : "",
       },
@@ -677,11 +726,11 @@ function openHome() {
     const controlView = new WebContentsView({ webPreferences });
     player = videoView;
     let startAnime=!!tracking?.anime;
-    if(startAnime){
-      const wc=videoView.webContents;
-      wc.on("dom-ready",()=>{
-        if(wc.getURL()!==url)return;
-        void wc.insertCSS('html:has(iframe[src^="https://vixcloud.cc/embed/"]),body:has(iframe[src^="https://vixcloud.cc/embed/"]){overflow:hidden!important;background:black!important}body *:has(iframe[src^="https://vixcloud.cc/embed/"]){transform:none!important;contain:none!important;filter:none!important;isolation:auto!important;z-index:auto!important;overflow:visible!important}iframe[src^="https://vixcloud.cc/embed/"]{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;z-index:2147483647!important;background:black!important}').catch(()=>{});
+    if (startAnime) {
+      const wc = videoView.webContents;
+      wc.on("dom-ready", () => {
+        if (wc.getURL() !== url) return;
+        void wc.insertCSS(ANIME_PLAYER_CSS, { cssOrigin: "user" }).catch(() => {});
       });
     }
     backButton = controlView;

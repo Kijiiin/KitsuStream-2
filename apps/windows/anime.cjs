@@ -112,7 +112,7 @@ function install({home,owner,play,busy,fromHome}){
     change(t.owner,s=>{
       const prior=s.progress[t.key];
       if(!watched&&prior?.watched)return;
-      s.progress[t.key]={id:t.series,animeId:t.target.animeId,n:t.target.episode,lang:t.lang,seconds:watched?0:Math.floor(seconds),watched,at:Date.now(),title:t.target.title};
+      s.progress[t.key]={id:t.series,animeId:t.target.animeId,n:t.target.episode,lang:t.lang,start:t.start,seconds:watched?0:Math.floor(seconds),watched,at:Date.now(),title:t.target.title};
     });
   }
   function launch(e,restore){
@@ -141,6 +141,17 @@ function install({home,owner,play,busy,fromHome}){
       return a;
     }
     if(busy())throw Error("Player già aperto");
+    if(cmd==="remove-position"){
+      if(opening||args.owner!==user||!Number.isFinite(args.n)||!Number.isSafeInteger(args.at))throw Error("Posizione non valida");
+      change(user,s=>{
+        const a=s.catalog[args.id];
+        if(!a||ref(a)!==args.id)throw Error("Titolo non disponibile");
+        const k=key(a,args.n),p=s.progress[k];
+        if(p&&!p.watched&&p.at===args.at)delete s.progress[k];
+      });
+      refresh();
+      return snapshot(user);
+    }
     if(!["play","watched"].includes(cmd))throw Error("Azione non valida");
     if(cmd==="play"&&opening)return;
     if(cmd==="play")opening=true;

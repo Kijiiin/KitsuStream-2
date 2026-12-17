@@ -8,9 +8,13 @@ window.addEventListener("DOMContentLoaded", () => {
   const volume = byId("volume");
   const sheet = byId("sheet");
   const languages = byId("languages");
+  const jumpPanel = byId("jumpPanel");
+  const jumpSettings = byId("jumpSettings");
+  const jump85 = byId("jump85");
   const actionRow = document.querySelector(".row");
   const finishClock = new Intl.DateTimeFormat("it-IT", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const query = new URLSearchParams(location.search);
+  let jumpKey = query.get("jumpKey") ?? "S";
   byId("title").textContent = query.get("title");
   byId("episode").textContent = query.get("episode");
   if (query.get("episode")) {
@@ -47,7 +51,7 @@ window.addEventListener("DOMContentLoaded", () => {
 
   function updateControls() {
     clearTimeout(hideTimer);
-    if (overBar || overToolbar || !sheet.hidden || dragging || adjustingVolume || keyboardNavigation) {
+    if (overBar || overToolbar || !sheet.hidden || !jumpPanel.hidden || dragging || adjustingVolume || keyboardNavigation) {
       showControls(true);
     } else if (!stage.classList.contains("quiet")) {
       hideTimer = setTimeout(() => showControls(false), 350);
@@ -82,6 +86,8 @@ window.addEventListener("DOMContentLoaded", () => {
       overBar = overToolbar = keyboardNavigation = false;
       sheet.hidden = true;
       languages.setAttribute("aria-expanded", "false");
+      jumpPanel.hidden = true;
+      jumpSettings.setAttribute("aria-expanded", "false");
       showControls(false);
     }
     state = current;
@@ -100,7 +106,7 @@ window.addEventListener("DOMContentLoaded", () => {
     const silent = state.muted || state.volume === 0;
     byId("mute").classList.toggle("muted", silent);
     describe("mute", silent ? "Attiva audio" : "Disattiva audio", "M");
-    if (!adjustingVolume && !volumeTimer && feedback.hidden) volume.value = state.muted ? 0 : state.volume;
+    if (!adjustingVolume && !volumeTimer && (feedback.hidden || feedback.dataset.kind !== "volume")) volume.value = state.muted ? 0 : state.volume;
   });
 
   const mark = byId("mark");
@@ -129,8 +135,46 @@ window.addEventListener("DOMContentLoaded", () => {
     updateControls();
   }
 
+  function showJumpKey() {
+    byId("jumpKey").textContent = jumpKey || "Nessuno";
+    byId("jumpDisable").disabled = !jumpKey;
+    byId("jumpReset").disabled = jumpKey === "S";
+    jump85.title = "Avanti di 85 secondi" + (jumpKey ? " (" + jumpKey + ")" : "");
+    jumpSettings.title = "Imposta scorciatoia per +85 s" + (jumpKey ? " (" + jumpKey + ")" : "");
+    if (jumpKey) jump85.setAttribute("aria-keyshortcuts", jumpKey);
+    else jump85.removeAttribute("aria-keyshortcuts");
+  }
+  showJumpKey();
+
+  function closeJump(focus = false) {
+    jumpPanel.hidden = true;
+    jumpSettings.setAttribute("aria-expanded", "false");
+    if (focus) jumpSettings.focus({ preventScroll: true });
+    updateControls();
+  }
+  jumpSettings.onclick = () => {
+    if (!jumpPanel.hidden) return closeJump(true);
+    closeMenu();
+    jumpPanel.hidden = false;
+    jumpSettings.setAttribute("aria-expanded", "true");
+    byId("jumpHint").textContent = "Premi una lettera o un numero per assegnarlo. Esc per annullare.";
+    updateControls();
+    jumpPanel.focus({ preventScroll: true });
+  };
+  byId("jumpClose").onclick = () => closeJump(true);
+  byId("jumpDisable").onclick = () => send("jump-key", "");
+  byId("jumpReset").onclick = () => send("jump-key", "S");
+  ipcRenderer.on("cinema:jump-key", (_event, key, persisted) => {
+    jumpKey = key;
+    showJumpKey();
+    closeJump(true);
+    const message = key ? "Salto di 85 s · " + key : "Scorciatoia disattivata";
+    notify(message + (persisted ? "" : " · Solo per questa sessione"), "setting", 1600);
+  });
+
   languages.onclick = () => {
     if (!sheet.hidden) return closeMenu();
+    closeJump();
     sheet.hidden = false;
     languages.setAttribute("aria-expanded", "true");
     for (const label of sheet.querySelectorAll("label")) label.hidden = true;
@@ -168,6 +212,7 @@ window.addEventListener("DOMContentLoaded", () => {
   surface.onclick = event => {
     clearTimeout(singleClick);
     singleClick = null;
+    if (!jumpPanel.hidden) return closeJump();
     if (!sheet.hidden) return closeMenu();
     if (event.detail === 2) return;
     singleClick = setTimeout(() => {
@@ -205,11 +250,16 @@ window.addEventListener("DOMContentLoaded", () => {
     keyboardNavigation = false;
     if (event.target === surface) return;
     if (!sheet.contains(event.target) && !languages.contains(event.target)) closeMenu();
+    if (!jumpPanel.contains(event.target) && !jumpSettings.contains(event.target)) closeJump();
     updateControls();
   });
   byId("play").onclick = () => send("toggle");
   byId("backward").onclick = () => send("skip", -10);
   byId("forward").onclick = () => send("skip", 10);
+  jump85.onclick = () => {
+    send("skip", 85);
+    notify("+85 s", "jump");
+  };
   byId("fullscreen").onclick = () => send("fullscreen");
   byId("mute").onclick = () => {
     if (state.volume === 0) send("volume", 0.5);
@@ -231,18 +281,22 @@ window.addEventListener("DOMContentLoaded", () => {
   };
   let feedbackTimer;
   const feedback = byId("levelFeedback");
+  function notify(message, kind, timeout = 950) {
+    feedback.dataset.kind = kind;
+    feedback.textContent = message;
+    feedback.hidden = false;
+    clearTimeout(feedbackTimer);
+    feedbackTimer = setTimeout(() => feedback.hidden = true, timeout);
+  }
   function changeLevel(direction) {
     if (adjustingVolume || dragging) return;
     const percent = Math.max(0, Math.min(100, Math.round(volume.valueAsNumber * 100) + 5 * direction));
     volume.value = percent / 100;
     volume.oninput();
-    feedback.textContent = "Volume " + percent + "%";
-    feedback.hidden = false;
-    clearTimeout(feedbackTimer);
-    feedbackTimer = setTimeout(() => feedback.hidden = true, 950);
+    notify("Volume " + percent + "%", "volume");
   }
   function canChangeLevel(event) {
-    return state && !state.original && sheet.hidden && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+    return state && !state.original && sheet.hidden && jumpPanel.hidden && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
   }
   stage.addEventListener("wheel", event => {
     if (!canChangeLevel(event) || !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
@@ -265,7 +319,32 @@ window.addEventListener("DOMContentLoaded", () => {
   window.addEventListener("blur", releaseSlider);
 
   window.addEventListener("keydown", event => {
-    if (!state || state.original || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (!state || state.original || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    const key = event.key.toUpperCase();
+    if (!jumpPanel.hidden) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        return closeJump(true);
+      }
+      if (event.key === "Tab") {
+        event.preventDefault();
+        keyboardNavigation = true;
+        const options = [...jumpPanel.querySelectorAll("button:enabled")];
+        const index = options.indexOf(document.activeElement);
+        const next = event.shiftKey ? (index <= 0 ? options.length - 1 : index - 1) : (index + 1) % options.length;
+        options[next].focus();
+        return;
+      }
+      if (jumpPanel.contains(event.target) && event.target.matches("button") && ["Enter", " "].includes(event.key)) return;
+      event.preventDefault();
+      if (event.repeat || event.shiftKey) return;
+      if (!/^[A-Z0-9]$/.test(key) || ["K", "M", "F"].includes(key)) {
+        byId("jumpHint").textContent = "Tasto non disponibile. Scegli una lettera diversa da F, K e M, oppure un numero.";
+        return;
+      }
+      send("jump-key", key);
+      return;
+    }
     if (event.key === "Tab") {
       keyboardNavigation = true;
       updateControls();
@@ -277,6 +356,11 @@ window.addEventListener("DOMContentLoaded", () => {
       return;
     }
     if (!sheet.hidden || (event.target.matches("input") && event.key.startsWith("Arrow"))) return;
+    if (jumpKey && !event.shiftKey && key === jumpKey) {
+      event.preventDefault();
+      if (!event.repeat && !dragging && !adjustingVolume) jump85.click();
+      return;
+    }
     if (event.code === "Space" && keyboardNavigation && event.target.matches("button")) return;
     const actions = {
       Space: "play", KeyK: "play", KeyF: "fullscreen", KeyM: "mute",

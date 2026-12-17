@@ -6,6 +6,7 @@ if (location.origin === "https://kitsu-stream-2.vercel.app") {
     state: () => anime("state"),
     media: (id,slug) => anime("media",{id,slug}),
     episodes: (id,start) => anime("episodes",{id,start}),
+    removePosition: ({id,n,at,owner}) => anime("remove-position",{id,n,at,owner}),
     legacy: ref => anime("legacy",{ref}),
     watched: ({id,slug,n,lang,watched}) => anime("watched",{id,slug,n,lang,watched}),
     play: ({id,slug,n,lang,start,video}) => anime("play",{id,slug,n,lang,start,video}),

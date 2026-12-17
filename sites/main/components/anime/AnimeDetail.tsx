@@ -131,7 +131,7 @@ function EpisodeActions({a,player,ep,language}:Controls){
    const n=Number(e.number),watched=!seen.has(n);
    try{
     if(window.kitsuAnime)setSnapshot(await window.kitsuAnime.watched({id,slug:a.slug,n,lang,watched}));
-    else saveBrowser(ref+":"+n,watched?{animeId:id,id:ref,n,watched,seconds:0,at:Date.now(),title:a.title,lang}:null);
+    else saveBrowser(ref+":"+n,watched?{animeId:id,id:ref,n,watched,seconds:0,at:Date.now(),title:a.title,lang}:null,a);
     if(watched&&n===target&&n<offset+total-1)go(n+1,false)
    }catch{setNotice("Non ho potuto salvare la puntata. Riprova.")}
    finally{setBusy(false)}

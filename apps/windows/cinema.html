@@ -39,6 +39,13 @@
             <svg viewBox="0 0 24 24"><path d="M20 10a8.5 8.5 0 1 0-1.5 7M20 4v6h-6"/></svg>
             <span>10</span>
           </button>
+          <div class="jump" role="group" aria-label="Salto di 85 secondi">
+            <button id="jump85" aria-label="Avanti di 85 secondi">+85 s</button>
+            <button id="jumpSettings" aria-label="Imposta scorciatoia per il salto di 85 secondi"
+                    aria-controls="jumpPanel" aria-expanded="false" aria-haspopup="dialog">
+              <svg viewBox="0 0 24 24"><rect x="1.5" y="5" width="21" height="14" rx="3"/><path d="M5.5 9h.1m3.1 0h.1m3.1 0h.1m3.1 0h.1m3.1 0h.1M5.5 12h.1m3.1 0h.1m3.1 0h.1m3.1 0h.1m3.1 0h.1M8 15h8"/></svg>
+            </button>
+          </div>
           <button id="mute" aria-label="Disattiva audio">
             <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path id="waves" d="M16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14"/><path id="silent" d="m16 10 5 5m0-5-5 5"/></svg>
           </button>
@@ -54,6 +61,15 @@
           </button>
         </div>
       </footer>
+      <section id="jumpPanel" role="dialog" aria-labelledby="jumpTitle" aria-describedby="jumpHint" tabindex="-1" hidden>
+        <div class="sheet-head"><strong id="jumpTitle">Scorciatoia per +85 s</strong><button id="jumpClose" aria-label="Chiudi">×</button></div>
+        <div class="jump-current">Tasto attuale <kbd id="jumpKey"></kbd></div>
+        <p id="jumpHint" role="status"></p>
+        <div class="jump-options">
+          <button id="jumpDisable">Disattiva</button>
+          <button id="jumpReset">Ripristina S</button>
+        </div>
+      </section>
       <section id="sheet" aria-label="Audio e sottotitoli" hidden>
         <div class="sheet-head"><strong>Audio e sottotitoli</strong><button id="close" aria-label="Chiudi">×</button></div>
         <p id="status" role="status"></p>

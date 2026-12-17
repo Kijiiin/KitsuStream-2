@@ -109,8 +109,8 @@ type AnimeSnapshot = { data: UserDoc } | { error: string };
 export function AnimeLibrary({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const account = useUser();
-  // Le uscite e l'archivio non hanno bisogno di leggere la lista personale.
-  if (path === "/anime" || path === "/anime/archivio") return <>{children}</>;
+  // Le uscite usano i progressi del player. I cuori dell'archivio salvano nella lista anime.
+  if (path === "/anime") return <>{children}</>;
   return <AnimeScope key={account.user?.uid ?? "guest"} listPage={path.startsWith("/lista/")}>
     {children}
   </AnimeScope>;

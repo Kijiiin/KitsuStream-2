@@ -46,6 +46,12 @@ h1 {
 #backward:hover, #forward:hover, #mute:hover { color: var(--accent); }
 #backward svg, #forward svg { width: 31px; height: 31px; stroke-width: 1.6; }
 #backward span, #forward span { position: absolute; top: 53%; transform: translateY(-50%); font-size: 11px; }
+.jump { display: flex; flex: none; align-items: center; }
+.jump button { height: 38px; min-width: 0; border-color: #e5ccff38; }
+#jump85 { font-weight: 700; font-size: 15px; padding: 0 11px; border-radius: 12px 0 0 12px; }
+#jumpSettings { width: 36px; border-left: none; border-radius: 0 12px 12px 0; }
+#jumpSettings svg { width: 20px; height: 20px; stroke-width: 1.7; }
+.jump button:focus-visible { z-index: 1; }
 #play { border-radius: 50%; background: var(--accent); color: var(--ink); }
 #play svg { width: 22px; height: 22px; }
 #play:hover { background: #f3e7ff; }
@@ -64,7 +70,7 @@ input { margin: 0; height: 30px; min-width: 0; accent-color: var(--accent); }
 #mute { border: 0; min-width: 32px; background: transparent; color: #fbf5ff; }
 #volume { width: clamp(62px, 9vw, 140px); }
 #languages { margin-left: auto; padding: 0 16px; }
-#sheet {
+#sheet, #jumpPanel {
   position: absolute; right: var(--pad); bottom: clamp(110px, 14vh, 136px);
   width: min(335px, 100% - 2 * var(--pad)); max-height: calc(100% - 204px);
   border: 1px solid #635079; border-radius: 19px; background: #211a2ffb;
@@ -72,7 +78,15 @@ input { margin: 0; height: 30px; min-width: 0; accent-color: var(--accent); }
   overflow-y: auto; scrollbar-color: #9574b9 transparent;
 }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; font-size: 17px; }
-#close { border: 0; min-width: 32px; height: 32px; font-size: 22px; }
+#close, #jumpClose { border: 0; min-width: 32px; height: 32px; font-size: 22px; }
+#jumpPanel { left: var(--pad); right: auto; bottom: 98px; max-height: calc(100% - 166px); outline: none; }
+.jump-current, .jump-options { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.jump-current { margin-top: 12px; color: #eee2fa; font-size: 14px; }
+#jumpKey { font: 700 15px "Segoe UI", sans-serif; color: var(--accent); background: #39294c; border: 1px solid #735b8c; border-bottom-width: 3px; border-radius: 8px; min-width: 34px; padding: 4px 10px; text-align: center; }
+#jumpHint { color: #dccfea; font-size: 14px; margin: 10px 0 14px; }
+.jump-options button { flex: 1; height: 36px; border-radius: 10px; background: #39294c; font-size: 13px; }
+.jump-options button:enabled:hover { background: #57416b; }
+.jump-options button:disabled { opacity: .48; cursor: default; }
 #sheet label, #status { display: block; margin: 12px 0 0; color: #dccfea; font-size: 14px; }
 select, #original { width: 100%; padding: 9px 10px; border-radius: 10px; }
 select { margin-top: 5px; background: #30243f; border: 1px solid #635079; color: #fff; }
@@ -161,22 +175,31 @@ h1.episode-title {
 #autoNext[aria-checked=true] i::before { background: var(--ink); transform: translateX(16px); }
 .bottom { flex-wrap: wrap; }
 .bottom button { white-space: nowrap; }
-@media (max-width: 860px) {
+@media (max-width: 930px) {
   .bottom { gap: 6px; }
   #autoNext, #languages { padding: 0 8px; gap: 6px; font-size: 13px; }
 }
 @media (max-width: 750px) {
-  .bottom { display: grid; grid-template-columns: repeat(4, auto) 1fr; }
+  .bottom { display: grid; grid-template-columns: 46px 40px 40px 96px 36px minmax(0, 1fr); }
   #volume { width: 100%; }
   #autoNext, #languages, #fullscreen { grid-row: 2; }
-  #autoNext { grid-column: 1 / 3; margin: 0; }
-  #languages { grid-column: 3 / 6; margin: 0 54px 0 0; }
-  #fullscreen { grid-column: 5; justify-self: end; }
+  #autoNext { grid-column: 1 / 4; margin: 0; }
+  #languages { grid-column: 4 / 7; margin: 0 54px 0 0; }
+  #fullscreen { grid-column: 6; justify-self: end; }
+  #jumpPanel { bottom: 136px; max-height: calc(100% - 210px); }
 }
 @media (max-width: 480px) {
-  .bottom { gap: 4px; grid-template-columns: 46px 48px 46px 36px 1fr; }
+  .bottom { gap: 4px; grid-template-columns: 36px 32px 32px 84px 30px minmax(0, 1fr); }
+  .bottom button:not(#fullscreen) { min-width: 0; }
+  #jump85 { font-size: 13px; padding: 0 8px; }
+  #jumpSettings { width: 32px; }
   #autoNext, #languages { padding: 0 3px; gap: 4px; font-size: 12px; }
   #languages { margin-right: 40px; }
   #languages svg { width: 16px; }
   #autoNext i { transform: scale(.85); }
+}
+@media (max-height: 490px) {
+  #jumpPanel { bottom: 8px; max-height: calc(100% - 76px); padding: 10px 14px; }
+  .jump-current { margin-top: 4px; }
+  #jumpHint { margin: 6px 0 10px; }
 }

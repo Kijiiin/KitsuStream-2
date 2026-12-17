@@ -5,6 +5,7 @@ import {useEffect,useRef,useState} from "react";
 import {useSearchParams} from "next/navigation";
 import {art,animeGenres,auPath,count,format,language,origin,readJSON,seasons,statusNames,type Anime,type Release,type Page} from "@/lib/anime";
 import {SaveHeart} from "@/components/SaveHeart";
+import { ContinueWatchingAnime } from "./ContinueWatchingAnime";
 import {animeItem} from "@/lib/anime";
 import options from "@/lib/anime-filters.json";
 
@@ -161,6 +162,7 @@ export default function AnimeCatalog({isArchive=false}:{isArchive?:boolean}){
  const pages=<Pages params={params} max={max} isArchive={isArchive}/>;
  const summary=<span id="ep-count">{data?data.total.toLocaleString("it-IT")+" "+(isArchive?"titoli":"uscite")+" · Pagina "+page+" di "+max:loading?"Caricamento…":""}</span>;
  return <div className={"container page anime-page "+(isArchive?"archive":"latest")}>
+  {!isArchive && <ContinueWatchingAnime from={nav} />}
   <div className="anime-head"><h1 className="page-title">{isArchive?"Archivio anime":"Ultimi episodi"}</h1>
    <nav className="anime-toggle" aria-label="Sezioni anime"><Link href={latest} aria-current={!isArchive?"page":undefined}>Ultimi episodi</Link><Link href={archive} aria-current={isArchive?"page":undefined}>Archivio</Link></nav></div>
   {isArchive?<><Filters params={params}/><div className="ar-total">{summary}{pages}</div></>:<>

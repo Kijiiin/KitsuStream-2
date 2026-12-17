@@ -16,7 +16,7 @@ export type Episode = {id:number; number:string; videos:Video[]; is_filler:boole
 export type Block = {episodes:Episode[];start:number;tab_size:number;total:number;offset:number};
 export type Release = {id:number;language:string;episode:{number:string;anime:Anime}};
 export type Page<T> = {current_page:number;last_page:number;total:number;data:T[]};
-export type Position = {id:number|string; animeId?:number;n:number;lang:string;seconds:number;watched:boolean;at:number;title:string};
+export type Position = {id:number|string; animeId?:number;start?:number;n:number;lang:string;seconds:number;watched:boolean;at:number;title:string};
 export type PlayerState = {
  list:(string|number)[];catalog:Record<string,Anime>;progress:Record<string,Position>;language:string;owner:string|null;
 };
@@ -28,6 +28,7 @@ declare global {
     onChange:(fn:(s:PlayerState)=>void)=>()=>void;
     media:(id:number,slug:string)=>Promise<Anime>;
     episodes:(id:number,start:number)=>Promise<Block>;
+    removePosition?:(args:Pick<Position,"id"|"n"|"at"> & {owner:string|null})=>Promise<PlayerState>;
     play:(args:PlayArgs)=>Promise<void>;
     watched:(args:{id:number;slug:string;n:number;lang:string;watched:boolean})=>Promise<PlayerState>;
     legacy:(ref:number|string)=>Promise<Anime|null>;
