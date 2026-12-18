@@ -2,6 +2,9 @@ package app.kitsustream.mobile;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.PictureInPictureParams;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
@@ -131,10 +134,11 @@ public final class OfflinePlayerActivity extends Activity {
 
     }
     private boolean expanded;
+    private PipControls pipControls;
     private LinearLayout layout,actionBar;
     private void fullscreen(boolean value){
         expanded=value;
-        actionBar.setVisibility(value?View.GONE:View.VISIBLE);
+        actionBar.setVisibility(value||isInPictureInPictureMode()?View.GONE:View.VISIBLE);
         cinema.fullscreenLabel(value);
         if(android.os.Build.VERSION.SDK_INT>=30){
             android.view.WindowInsetsController bars=getWindow().getInsetsController();
@@ -150,10 +154,58 @@ public final class OfflinePlayerActivity extends Activity {
     private ExoPlayer player;
     private PlayerView surface;
     private CinemaControls cinema;
+    private void resumeVideo(){
+        if(player==null)return;
+        if(player.getPlaybackState()==Player.STATE_ENDED){suppressCheckpoint=false;player.seekTo(0);}
+        player.play();
+    }
+
+    private void pipCommand(PipControls.Command command){
+        if(player==null)return;
+        if(command==PipControls.Command.PAUSE)player.pause();
+        else if(command==PipControls.Command.PLAY)resumeVideo();
+        else {
+            long to=Math.max(0,player.getCurrentPosition()+command.seconds*1000L);
+            long duration=player.getDuration();
+            player.seekTo(duration>0?Math.min(duration,to):to);
+        }
+    }
+
+    private PictureInPictureParams pipParams(){
+        if(player==null || pipControls==null)return PipControls.empty();
+        VideoSize size=player.getVideoSize();
+        return pipControls.params(surface,Math.round(size.width*size.pixelWidthHeightRatio),size.height,
+                player.isPlaying(),player.getPlaybackState()!=Player.STATE_IDLE);
+    }
+
+    private void updatePip(){
+        if(pipControls==null || isFinishing() || isDestroyed())return;
+        try {setPictureInPictureParams(pipParams());}
+        catch(IllegalStateException|IllegalArgumentException ignored){/* PiP unavailable on this device. */}
+    }
+
+    @Override protected void onUserLeaveHint(){
+        super.onUserLeaveHint();
+        if(android.os.Build.VERSION.SDK_INT>=31 || pipControls==null || player==null ||
+                !player.isPlaying() || isInPictureInPictureMode() || isFinishing())return;
+        try {enterPictureInPictureMode(pipParams());}
+        catch(IllegalStateException|IllegalArgumentException ignored){/* Continue in the background. */}
+    }
+
+    @Override public void onPictureInPictureModeChanged(boolean inPip,Configuration configuration){
+        super.onPictureInPictureModeChanged(inPip,configuration);
+        if(cinema==null || actionBar==null)return;
+        if(inPip && picker!=null)picker.dismiss();
+        cinema.setVisibility(inPip?View.GONE:View.VISIBLE);
+        actionBar.setVisibility(inPip||expanded?View.GONE:View.VISIBLE);
+        if(!inPip)cinema.showControls(true);
+        updatePip();
+    }
     private final android.os.Handler timer=new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable refresh=new Runnable(){public void run(){
         if(player==null)return;
-        cinema.update(player.getCurrentPosition()/1000.0,Math.max(0,player.getDuration())/1000.0,player.isPlaying());
+        if(!isInPictureInPictureMode())cinema.update(player.getCurrentPosition()/1000.0,
+                Math.max(0,player.getDuration())/1000.0,player.isPlaying());
         long now=android.os.SystemClock.elapsedRealtime();
         if(player.isPlaying() && now>=nextCheckpoint){savePoint();nextCheckpoint=now+5000;}
         timer.postDelayed(this,450);
@@ -196,7 +248,7 @@ public final class OfflinePlayerActivity extends Activity {
         String label=getIntent().getStringExtra("title");
         String detail=number>0?"Stagione "+getIntent().getIntExtra("season",1)+" · Episodio "+number:"";
         cinema=new CinemaControls(this,number>0&&series!=null?series:label,detail,new CinemaControls.Actions(){
-            public void toggle(){if(player!=null){if(player.getPlayWhenReady())player.pause();else{if(player.getPlaybackState()==Player.STATE_ENDED){suppressCheckpoint=false;player.seekTo(0);}player.play();}}}
+            public void toggle(){if(player!=null){if(player.getPlayWhenReady())player.pause();else resumeVideo();}}
             public void seek(double seconds){if(player!=null)player.seekTo((long)(seconds*1000));}
             public void tracks(){
                 AudioPanel panel=new AudioPanel(OfflinePlayerActivity.this);
@@ -207,6 +259,14 @@ public final class OfflinePlayerActivity extends Activity {
         },null,()->fullscreen(!expanded));
         root.addView(cinema,new FrameLayout.LayoutParams(-1,-1));
         setupActions(file);
+        if(getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)){
+            pipControls=new PipControls(this,this::pipCommand);
+            surface.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->updatePip());
+        }
+        if(isInPictureInPictureMode()){
+            cinema.setVisibility(View.GONE);
+            actionBar.setVisibility(View.GONE);
+        }
         if(state==null)position=resume.read(resumeIdentity,resumeUri);
         else suppressCheckpoint=state.getBoolean("suppressCheckpoint");
         if(state!=null){
@@ -245,10 +305,14 @@ public final class OfflinePlayerActivity extends Activity {
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),true);
         surface.setPlayer(player);
         player.addListener(new Player.Listener(){
+            @Override public void onEvents(Player source,Player.Events events){
+                if(events.containsAny(Player.EVENT_IS_PLAYING_CHANGED,Player.EVENT_VIDEO_SIZE_CHANGED,
+                        Player.EVENT_PLAYBACK_STATE_CHANGED))updatePip();
+            }
             @Override public void onIsPlayingChanged(boolean active){
                 surface.setKeepScreenOn(active);
-                if(active)cinema.onPlaybackStarted();
-                else savePoint();
+                if(active&&!isInPictureInPictureMode())cinema.onPlaybackStarted();
+                if(!active)savePoint();
             }
             @Override public void onPlaybackStateChanged(int state){
                 if(state==Player.STATE_ENDED){
@@ -341,7 +405,12 @@ public final class OfflinePlayerActivity extends Activity {
             savePoint();
             position=player.getPlaybackState()==Player.STATE_ENDED?0:player.getCurrentPosition();playing=player.getPlayWhenReady();
             surface.setPlayer(null);player.release();player=null;
+            updatePip();
         }
         super.onStop();
+    }
+    @Override protected void onDestroy(){
+        if(pipControls!=null)pipControls.close();
+        super.onDestroy();
     }
 }

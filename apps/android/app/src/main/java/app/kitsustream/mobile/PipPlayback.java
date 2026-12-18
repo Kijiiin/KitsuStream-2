@@ -11,10 +11,10 @@ final class PipPlayback {
 
     boolean update(String source, double length, boolean active, int videoWidth, int videoHeight, long now) {
         if (frame != null && !frame.equals(source) && now - seen < SOURCE_GRACE_MS &&
-                (!active || playing && length <= duration)) return false;
+                (!active || length <= duration)) return false;
         int nextWidth = videoWidth > 0 && videoHeight > 0 ? videoWidth : width;
         int nextHeight = videoWidth > 0 && videoHeight > 0 ? videoHeight : height;
-        boolean changed = active != playing || nextWidth != width || nextHeight != height;
+        boolean changed = !source.equals(frame) || active != playing || nextWidth != width || nextHeight != height;
         frame = source;
         duration = length;
         seen = now;
@@ -26,7 +26,7 @@ final class PipPlayback {
 
     boolean clear(String source) {
         if (source != null && !source.equals(frame)) return false;
-        boolean changed = playing;
+        boolean changed = frame != null;
         frame = null;
         playing = false;
         seen = 0;
@@ -34,6 +34,7 @@ final class PipPlayback {
         return changed;
     }
 
+    boolean matches(String source) { return source.equals(frame); }
     boolean isPlaying() { return playing; }
     int width() { return width; }
     int height() { return height; }

@@ -19,10 +19,11 @@ import java.util.concurrent.ExecutorService;
 public class PlaybackFlowTest {
     private MainActivity activity;
     private static class Bridge extends JavaScriptReplyProxy {
-        JSONObject finish,progress;
+        JSONObject finish,progress,latestCommand;
         @Override public void postMessage(String raw) {
             try{
                 JSONObject message=new JSONObject(raw);
+                if(message.has("cinema"))latestCommand=message;
                 if("finish".equals(message.optString("event")))finish=message.getJSONObject("value");
                 if("animeProgress".equals(message.optString("event")))progress=message.getJSONObject("value");
             }catch(JSONException bad){throw new AssertionError(bad);}
@@ -168,6 +169,31 @@ public class PlaybackFlowTest {
         assertEquals(false,field(next,"expanded"));
         playing(next,1200,true);assertEquals(true,field(next,"expanded"));
         assertFalse(((CinemaControls)field(next,"cinema")).autoEnabled());
+    }
+    @Test public void pipControlsKeepTargetingTheEpisode()throws Exception{
+        field(activity,"pipSupported",true);
+        Object s=start(false);
+        playing(s,1200,true);
+        PipControls controls=(PipControls)field(s,"pipControls");
+        Bridge clip=new Bridge();
+        invoke("sample",s,object("frame","clip","duration",20,"seconds",2,"playing",true).toString(),clip);
+        activity.enterPictureInPictureMode(new android.app.PictureInPictureParams.Builder().build());
+        controls.actions(true,3).get(2).getActionIntent().send();
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertNull(clip.latestCommand);
+        assertEquals("skip",bridge.latestCommand.getString("cinema"));
+        assertEquals(10,bridge.latestCommand.getInt("value"));
+        playing(s,1200,false);
+        invoke("sample",s,object("frame","clip","duration",20,"seconds",3,"playing",true).toString(),clip);
+        assertFalse(((PipPlayback)field(s,"pip")).isPlaying());
+        controls.actions(false,3).get(1).getActionIntent().send();
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertNull(clip.latestCommand);
+        assertEquals("play",bridge.latestCommand.getString("cinema"));
+        invoke("sample",s,object("frame","mock","inactive",true).toString(),bridge);
+        assertNull(field(s,"pipChannel"));
+        invoke("closePlayer");
+        assertTrue(controls.actions(true,3).isEmpty());
     }
     @Test public void pipIgnoresUnrelatedClips(){
         PipPlayback pip=new PipPlayback();

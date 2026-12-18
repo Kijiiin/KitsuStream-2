@@ -104,13 +104,16 @@
       else if(value===1 && selected.dataset.kitsuNativeControls){selected.controls=true;delete selected.dataset.kitsuNativeControls}
       return;
     }
-    if(command==="toggle"){
+    if(command==="toggle" || command==="play" || command==="pause"){
+      // Repeated taps on the same PiP icon must not invert the requested state.
+      if((command==="play" && !selected.paused) || (command==="pause" && selected.paused))return report();
       if(jw && typeof jw.play==="function"){
         if(selected.paused)jw.play(true);else jw.pause(true);
       }else if(selected.paused)selected.play().catch(()=>KitsuMedia.postMessage(JSON.stringify({frame,playBlocked:true})));
       else selected.pause();
-    }else if(command==="position" && Number.isFinite(value)){
-      const time=Math.max(0,Math.min(selected.duration,value));
+    }else if((command==="position" || command==="skip") && Number.isFinite(value)){
+      const target=command==="skip"?selected.currentTime+value:value;
+      const time=Math.max(0,Math.min(selected.duration,target));
       if(jw && typeof jw.seek==="function")jw.seek(time);else selected.currentTime=time;
     }else{
       let tracks;

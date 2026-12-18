@@ -1,6 +1,7 @@
 package app.kitsustream.mobile;
 
 import android.app.Activity;
+import android.graphics.Rect;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
@@ -121,6 +122,47 @@ public class CinemaTouchTest {
     }
     private int[] location(View view){
         int[] p=new int[2];view.getLocationInWindow(p);return p;
+    }
+    private Rect bounds(View view){
+        Rect r=new Rect(0,0,view.getWidth(),view.getHeight());
+        controls.offsetDescendantRectToMyCoords(view,r);
+        return r;
+    }
+    private Rect transportBounds(){
+        Rect row=new Rect();
+        for(String text:new String[]{"−10","Ⅱ","+10","+85 s"})row.union(bounds(named(text)));
+        return row;
+    }
+    @Test public void portraitCentersAllFourButtonsOnTheVideo(){
+        for(boolean series:new boolean[]{true,false}){
+            controls.series(series);
+            for(int[] size:new int[][]{{390,760},{320,510},{375,655},{412,790},{768,948}}){
+                layout(size[0],size[1]);
+                Rect row=transportBounds();
+                assertEquals(size[0]/2f,row.exactCenterX(),.5f);
+                assertEquals(size[1]/2f,row.exactCenterY(),.5f);
+            }
+        }
+    }
+    @Test public void rotationRestoresTheCorrectCenterForEachOrientation(){
+        layout(844,390);
+        assertEquals(422f,bounds(named("Ⅱ")).exactCenterX(),.5f);
+        layout(390,720);
+        assertEquals(195f,transportBounds().exactCenterX(),.5f);
+        assertEquals(360f,transportBounds().exactCenterY(),.5f);
+        layout(844,390);
+        assertEquals(422f,bounds(named("Ⅱ")).exactCenterX(),.5f);
+    }
+    @Test public void shortPortraitWindowsKeepTheButtonsAboveTheTimeline(){
+        for(int h:new int[]{320,330,370,400,413,420}){
+            layout(320,h);
+            Rect buttons=transportBounds();
+            assertEquals(160f,buttons.exactCenterX(),.5f);
+            Rect time=bounds(named("0:45")),title=bounds(named("Stagione 1 · Episodio 1"));
+            String geometry=h+" title="+title+" buttons="+buttons+" time="+time;
+            assertTrue(geometry,buttons.bottom<=time.top);
+            assertTrue(geometry,buttons.top>=title.bottom);
+        }
     }
     @Test public void switchesStaySideBySideAfterRotation(){
         for(int[] size:new int[][]{{320,510},{390,720},{499,710},{500,380},{560,355},{640,315},{844,306},{390,720}}){

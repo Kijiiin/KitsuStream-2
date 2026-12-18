@@ -88,7 +88,7 @@ final class CinemaControls extends FrameLayout {
     Button watched,next;
     private final Button play,audio;
     private final TextView elapsed,total,heading,seriesName,finish,compactFinish;
-    private final LinearLayout head,top,center,buttons,switches,options;
+    private final LinearLayout head,top,center,foot,buttons,switches,options;
     private final View balance;
     private final java.text.SimpleDateFormat hour=new java.text.SimpleDateFormat("HH:mm",Locale.ITALY);
     private long finishMinute=-1;
@@ -138,7 +138,7 @@ final class CinemaControls extends FrameLayout {
         ((GradientDrawable)skip.getBackground()).setStroke(dp(1),0x6ae5ccff);
         LinearLayout.LayoutParams skipSize=new LinearLayout.LayoutParams(dp(56),dp(50));
         skipSize.setMarginStart(dp(4));center.addView(skip,skipSize);
-        LinearLayout foot=column();foot.setPadding(dp(14),dp(8),dp(14),dp(6));foot.setBackground(fade(false));
+        foot=column();foot.setPadding(dp(14),dp(8),dp(14),dp(6));foot.setBackground(fade(false));
         chrome.addView(foot,new LayoutParams(-1,-2,Gravity.BOTTOM));
         finish=text("",16);finish.setTypeface(Typeface.DEFAULT_BOLD);finish.setTextColor(ACCENT);
         finish.setPadding(dp(2),0,0,dp(2));finish.setSingleLine();
@@ -227,9 +227,13 @@ final class CinemaControls extends FrameLayout {
         auto.getLayoutParams().width=nextWidth;
         audio.getLayoutParams().width=audioWidth;
         int extra=stacked?dp(48)+gap:0;
-        boolean compact=height-extra<dp(316);
+        boolean portrait=height>=width;
+        // On nearly square phones leave room for both the title and two rows of buttons.
+        boolean compact=height-extra<dp(portrait&&stacked?360:316);
         boolean tiny=height-extra<dp(245);
-        balance.setVisibility(width>=dp(320)?VISIBLE:GONE);
+        // In portrait centre the visible row, including +85 s. The spacer
+        // keeps Play at the centre only in the wider landscape layout.
+        balance.setVisibility(!portrait&&width>=dp(320)?VISIBLE:GONE);
         top.setVisibility(compact?GONE:VISIBLE);
         head.setVisibility(tiny?GONE:VISIBLE);
         heading.setTextSize(compact?17:22);
@@ -238,8 +242,13 @@ final class CinemaControls extends FrameLayout {
         LayoutParams pos=(LayoutParams)center.getLayoutParams();
         pos.gravity=tiny?Gravity.TOP|Gravity.CENTER_HORIZONTAL:Gravity.CENTER;
         pos.topMargin=tiny?Math.max(0,(height-extra-dp(156))/2):0;
-        pos.bottomMargin=tiny?0:extra+(compact?dp(30):0);
+        pos.bottomMargin=tiny||portrait?0:extra+(compact?dp(30):0);
         super.onMeasure(widthSpec,heightSpec);
+        if(portrait&&!tiny){
+            // Only lift the row if it would actually overlap the footer in a short window.
+            int spaceBelow=(getMeasuredHeight()-center.getMeasuredHeight())/2;
+            pos.bottomMargin=Math.max(0,foot.getMeasuredHeight()-spaceBelow);
+        }
     }
     private void enableVideoTaps(Runnable fullscreen) {
         GestureDetector taps = new GestureDetector(getContext(), new GestureDetector.SimpleOnGestureListener() {

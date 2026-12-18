@@ -19,9 +19,9 @@ android {
         applicationId 'app.kitsustream.phone'
         minSdk 26
         targetSdk 35
-        versionCode 20
+        versionCode 21
         buildConfigField 'boolean', 'MOBILE_COMPAT', compat.toString()
-        versionName '1.4.1'
+        versionName '1.4.2'
         buildConfigField 'String', 'KITSU_SITE_URL', '"' + siteUrl + '"'
     }
     testOptions { unitTests.includeAndroidResources = true }

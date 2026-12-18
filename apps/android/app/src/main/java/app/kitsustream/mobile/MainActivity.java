@@ -4,8 +4,6 @@ import android.app.Activity;
 import android.app.PictureInPictureParams;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
-import android.graphics.Rect;
-import android.util.Rational;
 import android.graphics.Insets;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
@@ -78,6 +76,8 @@ public final class MainActivity extends Activity {
         AnimeEpisode anime, animeNext;
         android.app.Dialog audio;
         final PipPlayback pip = new PipPlayback();
+        PipControls pipControls;
+        JavaScriptReplyProxy pipChannel;
         boolean resumeReady;
         String frame;
         double duration;
@@ -248,6 +248,7 @@ public final class MainActivity extends Activity {
                     refreshControls();
                 } else {
                     if (session != null && active == session.player && session.pip.clear(null)) {
+                        session.pipChannel=null;
                         updatePictureInPictureParams();
                     }
                     if (playerNavigation != null && !playerNavigation.matches(url)) active.stopLoading();
@@ -375,6 +376,7 @@ public final class MainActivity extends Activity {
         Session current = new Session(player, tracking, startAt);
         session = current;
         current.anime=anime;
+        if(pipSupported)current.pipControls=new PipControls(this,command->pipCommand(current,command));
         if(anime!=null)current.completed=anime.data.optBoolean("watched");
         allowOnlyHttps(player, false, playbackLink ? new PlayerNavigation(url) : null);
         player.setWebChromeClient(new WebChromeClient() {
@@ -627,10 +629,29 @@ public final class MainActivity extends Activity {
         controls.toolbar.setVisibility(expand||pipChromeHidden?View.GONE:View.VISIBLE);
         setFullscreen(expand);
     }
+    private void pipCommand(Session current,PipControls.Command command){
+        String action=command.seconds!=0?"skip":command==PipControls.Command.PLAY?"play":"pause";
+        sendPlayerCommand(current,current.pipChannel,action,command.seconds);
+    }
+
     private void cinemaCommand(Session c,String command,double value){
-        if(c==session && c.mediaChannel!=null){
-            try{c.mediaChannel.postMessage(object("cinema",command,"value",value).toString());}
-            catch(RuntimeException disconnected){c.mediaChannel=null;c.cinema.setVisibility(View.GONE);}
+        sendPlayerCommand(c,c.mediaChannel,command,value);
+    }
+
+    private void sendPlayerCommand(Session c,JavaScriptReplyProxy channel,String command,double value){
+        if(c!=session || channel==null)return;
+        try {
+            channel.postMessage(object("cinema",command,"value",value).toString());
+        } catch(RuntimeException disconnected) {
+            if(channel==c.mediaChannel){
+                c.mediaChannel=null;
+                c.cinema.setVisibility(View.GONE);
+            }
+            if(channel==c.pipChannel){
+                c.pipChannel=null;
+                c.pip.clear(null);
+                updatePictureInPictureParams();
+            }
         }
     }
     private void streamTracks(Session c,JSONObject data){
@@ -692,7 +713,10 @@ public final class MainActivity extends Activity {
             }
             if (sample.optBoolean("inactive")) {
                 if(frame.equals(current.frame)){current.mediaChannel=null;current.player.setKeepScreenOn(false);current.cinema.setVisibility(View.GONE);}
-                if (current.pip.clear(frame)) updatePictureInPictureParams();
+                if (current.pip.clear(frame)) {
+                    current.pipChannel=null;
+                    updatePictureInPictureParams();
+                }
                 return;
             }
             double duration = sample.getDouble("duration");
@@ -700,8 +724,10 @@ public final class MainActivity extends Activity {
             if (!Double.isFinite(duration) || duration <= 0 ||
                     !Double.isFinite(seconds) || seconds < 0 || seconds > duration + 2) return;
             long time = SystemClock.elapsedRealtime();
-            if (current.pip.update(frame, duration, sample.optBoolean("playing"),
-                    sample.optInt("width"), sample.optInt("height"), time)) updatePictureInPictureParams();
+            boolean pipChanged=current.pip.update(frame, duration, sample.optBoolean("playing"),
+                    sample.optInt("width"), sample.optInt("height"), time);
+            if(current.pip.matches(frame))current.pipChannel=reply;
+            if(pipChanged)updatePictureInPictureParams();
             double minimum=current.anime!=null?1:current.tracking!=null&&current.tracking.isEpisode()?90:300;
             if (duration < minimum) return;
             if (current.frame != null && !current.frame.equals(frame) && time - current.lastSeen < 2500 &&
@@ -859,6 +885,7 @@ public final class MainActivity extends Activity {
     private void closePlayer() {
         Session current = session;
         if (current == null) return;
+        if(current.pipControls!=null)current.pipControls.close();
         save(current);
         if(current.audio!=null)current.audio.dismiss();
         exitFullscreen();
@@ -905,21 +932,10 @@ public final class MainActivity extends Activity {
     }
 
     private PictureInPictureParams pipParams() {
-        PictureInPictureParams.Builder builder = new PictureInPictureParams.Builder();
-        if (session != null) {
-            int width = session.pip.width();
-            int height = session.pip.height();
-            double aspect = (double) width / height;
-            builder.setAspectRatio(aspect > 2.3 ? new Rational(23, 10)
-                    : aspect < 0.44 ? new Rational(11, 25) : new Rational(width, height));
-            View video = fullscreenView != null ? fullscreenView : session.player;
-            Rect bounds = new Rect();
-            if (video.getGlobalVisibleRect(bounds) && !bounds.isEmpty()) builder.setSourceRectHint(bounds);
-        }
-        if (Build.VERSION.SDK_INT >= 31) {
-            builder.setAutoEnterEnabled(session != null && session.pip.isPlaying() && !isInPictureInPictureMode());
-        }
-        return builder.build();
+        if(session==null || session.pipControls==null)return PipControls.empty();
+        View video=fullscreenView!=null?fullscreenView:session.player;
+        return session.pipControls.params(video,session.pip.width(),session.pip.height(),
+                session.pip.isPlaying(),session.pipChannel!=null);
     }
 
     private void updatePictureInPictureParams() {
@@ -935,6 +951,7 @@ public final class MainActivity extends Activity {
         if (pipChromeHidden == hidden) return;
         pipChromeHidden = hidden;
         if(session!=null && session.cinema!=null && hidden)session.cinema.setVisibility(View.GONE);
+        if(hidden && session!=null && session.audio!=null)session.audio.dismiss();
         if (home != null) home.setVisibility(hidden ? View.INVISIBLE : View.VISIBLE);
         if (controls != null) {
             controls.toolbar.setVisibility(hidden || fullscreenView != null || (session!=null && session.expanded) ? View.GONE : View.VISIBLE);
