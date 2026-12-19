@@ -14,6 +14,8 @@ window.addEventListener("DOMContentLoaded", () => {
   const actionRow = document.querySelector(".row");
   const finishClock = new Intl.DateTimeFormat("it-IT", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
   const query = new URLSearchParams(location.search);
+  const pipDrag = byId("pipDrag");
+  byId("pipCaption").textContent = query.get("episode") || query.get("title") || "KitsuStream";
   let jumpKey = query.get("jumpKey") ?? "S";
   byId("title").textContent = query.get("title");
   byId("episode").textContent = query.get("episode");
@@ -34,6 +36,7 @@ window.addEventListener("DOMContentLoaded", () => {
   let dragging = false;
   let adjustingVolume = false;
   let keyboardNavigation = false;
+  let moveAnchor = null;
   const send = (command, value) => ipcRenderer.send("cinema:command", command, value);
 
   function clock(time) {
@@ -51,10 +54,11 @@ window.addEventListener("DOMContentLoaded", () => {
 
   function updateControls() {
     clearTimeout(hideTimer);
-    if (overBar || overToolbar || !sheet.hidden || !jumpPanel.hidden || dragging || adjustingVolume || keyboardNavigation) {
+    if (overBar || overToolbar || !sheet.hidden || !jumpPanel.hidden || dragging || adjustingVolume ||
+        keyboardNavigation || moveAnchor || state?.pending) {
       showControls(true);
     } else if (!stage.classList.contains("quiet")) {
-      hideTimer = setTimeout(() => showControls(false), 350);
+      hideTimer = setTimeout(() => showControls(false), state?.pip ? 1650 : 350);
     }
   }
 
@@ -81,8 +85,11 @@ window.addEventListener("DOMContentLoaded", () => {
   }
 
   ipcRenderer.on("cinema:state", (_event, current) => {
-    if (state?.original !== current.original || state?.fullscreen !== current.fullscreen) {
+    const pipChanged = !!state?.pip !== current.pip || !!state?.pending !== current.pending;
+    if (state?.original !== current.original || state?.fullscreen !== current.fullscreen || pipChanged) {
       clearTimeout(hideTimer);
+      clearTimeout(singleClick);
+      moveAnchor = null;
       overBar = overToolbar = keyboardNavigation = false;
       sheet.hidden = true;
       languages.setAttribute("aria-expanded", "false");
@@ -94,6 +101,15 @@ window.addEventListener("DOMContentLoaded", () => {
     byId("restore").hidden = !state.original;
     stage.hidden = state.original;
     if (state.original) return;
+    stage.classList.toggle("pip", state.pip);
+    stage.classList.toggle("pending", state.pending);
+    if (pipChanged) {
+      stage.classList.remove("idle");
+      document.activeElement?.blur();
+      showControls(true);
+      updateControls();
+    }
+    if (state.pending) return;
     stage.classList.toggle("fullscreen", state.fullscreen);
     autoFullscreen.setAttribute("aria-checked", String(state.autoFullscreen === true));
     stage.classList.toggle("playing", !state.paused);
@@ -121,6 +137,9 @@ window.addEventListener("DOMContentLoaded", () => {
   ipcRenderer.on("cinema:actions", (_event, actions) => {
     mark.hidden = !actions;
     next.hidden = !actions?.next;
+    byId("pipNext").hidden = next.hidden;
+    byId("pipNext").disabled = !!actions?.busy;
+    byId("pipNext").title = actions?.error ? "Riprova il salvataggio" : "Prossimo episodio · " + (actions?.next || "");
     autoNext.hidden = next.hidden;
     autoNext.setAttribute("aria-checked", String(actions?.autoNext === true));
     if (!actions) return;
@@ -189,6 +208,21 @@ window.addEventListener("DOMContentLoaded", () => {
   byId("close").onclick = closeMenu;
   byId("original").onclick = () => { closeMenu(); send("original", true); };
   byId("restore").onclick = () => send("original", false);
+  byId("pip").onclick = byId("pipRestore").onclick = () => send("pip");
+  byId("pipClose").onclick = () => send("back");
+  byId("pipNext").onclick = () => next.click();
+  pipDrag.onpointerdown = event => {
+    if (event.button !== 0 || !state?.pip) return;
+    pipDrag.setPointerCapture(event.pointerId);
+    moveAnchor = { x: event.screenX, y: event.screenY };
+    send("pip-start");
+  };
+  pipDrag.onpointermove = event => {
+    if (moveAnchor && pipDrag.hasPointerCapture(event.pointerId)) {
+      send("pip-move", { x: event.screenX - moveAnchor.x, y: event.screenY - moveAnchor.y });
+    }
+  };
+  pipDrag.onlostpointercapture = () => { moveAnchor = null; updateControls(); };
 
   function setTracks(id, names, selected) {
     const select = byId(id);
@@ -239,7 +273,12 @@ window.addEventListener("DOMContentLoaded", () => {
   stage.onpointermove = event => {
     keyboardNavigation = false;
     overToolbar = false;
-    overBar = event.clientY >= actionRow.getBoundingClientRect().top - 6;
+    if (state?.pip) {
+      showControls(true);
+      overBar = event.target !== surface;
+    } else {
+      overBar = event.clientY >= actionRow.getBoundingClientRect().top - 6;
+    }
     stage.classList.remove("idle");
     clearTimeout(cursorTimer);
     cursorTimer = setTimeout(() => stage.classList.add("idle"), 900);
@@ -299,7 +338,7 @@ window.addEventListener("DOMContentLoaded", () => {
     notify("Volume " + percent + "%", "volume");
   }
   function canChangeLevel(event) {
-    return state && !state.original && sheet.hidden && jumpPanel.hidden && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+    return state && !state.pending && !state.original && sheet.hidden && jumpPanel.hidden && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
   }
   stage.addEventListener("wheel", event => {
     if (!canChangeLevel(event) || !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
@@ -323,6 +362,11 @@ window.addEventListener("DOMContentLoaded", () => {
 
   window.addEventListener("keydown", event => {
     if (!state || state.original || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+    if (state.pip && event.key === "Escape") {
+      if (!event.repeat) send("pip");
+      return;
+    }
+    if (state.pending) return;
     const key = event.key.toUpperCase();
     if (!jumpPanel.hidden) {
       if (event.key === "Escape") {

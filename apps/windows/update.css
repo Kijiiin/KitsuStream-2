@@ -1,0 +1,35 @@
+:root { font: 14px/1.45 "Segoe UI",sans-serif; color: #faf6ff; color-scheme: dark; --accent: #e5ccff; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; height: 100vh; display: flex; flex-direction: column; padding: 24px 28px;
+  background: radial-gradient(ellipse at 86% -70%, #4f386d, transparent 70%), #151221;
+}
+header,footer,.top,.versions,#meter div { display: flex; align-items: center; gap: 12px; }
+header, #meter div { justify-content: space-between; }
+header strong { font-size: 19px; letter-spacing: -.5px; }
+header strong span, .versions b, svg { color: var(--accent); }
+.platform { background: #e5ccff0e; color: #ddccea; font-weight: 600; font-size: 12px; border: 1px solid #e5ccff24; padding: 4px 11px; border-radius: 20px; }
+main { margin-top: 34px; flex: 1; }
+svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; width: 26px; height: 26px; flex: none; }
+h1 { margin: 0; font-size: 24px; line-height: 1.2; letter-spacing: -.6px; }
+.versions { padding: 14px 0; gap: 22px; color: #c4b8d3; }
+.versions b { margin-left: 4px; font-variant-numeric: tabular-nums; }
+p { font-size: 15px; color: #d3cbdf; margin: 9px 0; max-width: 425px; }
+p.notice { color: #ffceac; }
+#meter div { margin: 4px 0 8px; color: var(--accent); font-variant-numeric: tabular-nums; font-size: 13px; }
+progress { appearance: none; height: 7px; width: 100%; }
+progress::-webkit-progress-bar { background: #382e47; border-radius: 12px; }
+progress::-webkit-progress-value { background: var(--accent); border-radius: 12px; }
+footer { border-top: 1px solid #ffffff17; padding-top: 18px; gap: 9px; }
+button { border: 1px solid #e5ccff25; display: flex; align-items: center; gap: 6px; color: var(--accent); cursor: pointer; background: #271f36; border-radius: 13px; height: 43px; padding: 0 15px; font: 600 14px "Segoe UI",sans-serif; }
+button:hover { background: #433255; }
+#primary { color: #22162e; background: var(--accent); }
+#primary:hover { background: #f3e7ff; }
+#github { background: transparent; padding-left: 0; border-color: transparent; margin-right: auto; }
+#github:hover { color: white; }
+#github svg { width: 15px; height: 15px; }
+button:disabled { opacity: .65; cursor: default; }
+button:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+@media (prefers-reduced-motion:no-preference) { .spin { animation: turn 1.3s linear infinite; } }
+@keyframes turn { to { transform: rotate(360deg); } }

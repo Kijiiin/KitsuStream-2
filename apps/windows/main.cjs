@@ -2,7 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
 const { execFileSync } = require("node:child_process");
-const { app, BrowserWindow, WebContentsView, Menu, dialog, session, ipcMain, net, screen, shell } = require("electron");
+const { app, BaseWindow, BrowserWindow, WebContentsView, Menu, dialog, session, ipcMain, net, screen, shell } = require("electron");
 
 const { sanitizeTracking, openOutbox, trackPlayback } = require("./playback.cjs");
 const { readWindowState, saveWindowState } = require("./window-state.cjs");
@@ -177,6 +177,9 @@ function openHome() {
   let backButton = null;
   let playback = null;
   let closingPlayer = null;
+  let pip = null;
+  let pipBounds;
+  let restoreFullscreen = false;
   const autoNextFile = path.join(app.getPath("userData"), "auto-next.json");
   const autoFullscreenFile = path.join(app.getPath("userData"), "auto-fullscreen.json");
   const jumpKeyFile = path.join(app.getPath("userData"), "skip-85-key.json");
@@ -198,7 +201,7 @@ function openHome() {
   // Consume the request once per video. Esc, pause/resume and track changes
   // must never force the user back into fullscreen for the same video.
   function applyAutoFullscreen() {
-    if (!cinema?.fullscreenPending || !cinema.state?.playing || cinema.original ||
+    if (pip || !cinema?.fullscreenPending || !cinema.state?.playing || cinema.original ||
         closingPlayer || closingWindow || window.isDestroyed()) return;
     cinema.fullscreenPending = false;
     if (!isVideoFullscreen && !window.isFullScreen() && !window.isMinimized()) window.setFullScreen(true);
@@ -230,12 +233,24 @@ function openHome() {
   let actions = null;
   let isVideoFullscreen = false;
   let completionOwner = null;
+  const playerBusy = () => Boolean(closingWindow || closingPlayer || (player && !pip));
   const downloads = require("./download-window.cjs").install({
     win: window, home, origin: HOME_ORIGIN, owner: () => completionOwner,
-    isPlaying: () => Boolean(player), play: playLocal,
+    isPlaying: playerBusy, play: playLocal,
+  });
+  const updates = require("./update-window.cjs").install({
+    win: window, origin: HOME_ORIGIN,
+    blocked: () => {
+      if (closingWindow || closingPlayer || completion?.requestId) return "Attendi la fine del salvataggio e riprova.";
+      if (downloads.transferring) return "Attendi la fine del download o dell’esportazione prima di riavviare.";
+      return "";
+    },
+    prepare: async () => {
+      if (player) await closePlayer(false);
+    },
   });
   const anime=require("./anime.cjs").install({
-    home,owner:()=>completionOwner,play:showPlayer,busy:()=>!!player||closingWindow,fromHome
+    home,owner:()=>completionOwner,play:showPlayer,busy:playerBusy,fromHome
   });
   function playLocal(job) {
     showPlayer(null, job.position || undefined, {owner:job.target.owner, target:job.target}, job);
@@ -331,8 +346,11 @@ function openHome() {
   });
 
   home.on("context-menu", (_event, params) => {
-    if (player || httpsUrl(home.getURL())?.origin !== HOME_ORIGIN) return;
-    const items = [{ label: "Download · Ctrl+J", click: () => downloads.show() }];
+    if (playerBusy() || httpsUrl(home.getURL())?.origin !== HOME_ORIGIN) return;
+    const items = [
+      { label: "Download · Ctrl+J", click: () => downloads.show() },
+      { label: "Aggiornamenti · Ctrl+U", click: updates.show },
+    ];
     if (params.isEditable) {
       items.push({ role: "cut", enabled: params.editFlags.canCut },
         { role: "copy", enabled: params.editFlags.canCopy },
@@ -357,7 +375,7 @@ function openHome() {
 
   ipcMain.handle("playback:open", (event, request) => {
     fromHome(event);
-    if (player || !httpsUrl(request?.url)) throw new Error("Impossibile aprire il player.");
+    if (playerBusy() || !httpsUrl(request?.url)) throw new Error("Impossibile aprire il player.");
     const startAt = Number.isSafeInteger(request.startAt) && request.startAt > 0 ? request.startAt : undefined;
     showPlayer(request.url, startAt, sanitizeTracking(request.tracking));
   });
@@ -455,7 +473,7 @@ function openHome() {
 
   function syncActionVisibility() {
     const active = cinema?.ready && cinema.state && !cinema.original;
-    const show = !isVideoFullscreen && !window.isFullScreen() && (!active || cinema.controlsVisible);
+    const show = !pip && !isVideoFullscreen && !window.isFullScreen() && (!active || cinema.controlsVisible);
     backButton?.setVisible(show);
     if (actions && completion) actions.setVisible(!active && show && allowedCompletion());
   }
@@ -475,21 +493,27 @@ function openHome() {
   function syncCinema() {
     if (!cinema?.ready || closingPlayer) return;
     const { view, state, original } = cinema;
-    const visible = Boolean(state) && !isVideoFullscreen;
-    playback.setCinema(visible && !original);
+    const visible = Boolean(pip || state) && !isVideoFullscreen;
+    playback.setCinema(visible && !!state && !original);
     const changed = view.getVisible() !== visible;
     if (changed) {
       view.setVisible(visible);
       syncActionVisibility();
     }
     if (!visible) return;
+    const pending = !!pip && !state;
+    if (cinema.pending !== pending) {
+      cinema.pending = pending;
+      layoutPlayer();
+    }
     view.webContents.send("cinema:state", {
-      ...state, fullscreen: window.isFullScreen(), autoFullscreen, original,
+      ...state, pip: !!pip, pending, fullscreen: !pip && window.isFullScreen(), autoFullscreen, original,
     });
-    if (changed && !original) view.webContents.focus();
+    if (changed && !original && !pip) view.webContents.focus();
   }
 
   function useOriginalControls(original) {
+    if (pip) restorePlayer();
     cinema.original = original;
     if (original) cinema.fullscreenPending = false;
     cinema.controlsVisible = false;
@@ -512,6 +536,21 @@ function openHome() {
     contents.on("before-input-event", handleKeys);
     contents.ipc.on("cinema:command", async (event, command, value) => {
       if (cinema?.view !== view || closingPlayer || event.senderFrame !== contents.mainFrame) return;
+      if (command === "pip") return pip ? restorePlayer() : enterPip();
+      if (command === "pip-start") {
+        // Chromium's screenX includes an invisible Windows resize border.
+        cinema.dragOrigin = pip?.getPosition();
+        return;
+      }
+      if (command === "pip-move") {
+        if (pip && cinema.dragOrigin && Number.isFinite(value?.x) && Number.isFinite(value?.y)) {
+          const [x,y] = cinema.dragOrigin;
+          const point = { x: x + Math.round(value.x), y: y + Math.round(value.y) };
+          const bounds = fitPip({ ...pip.getBounds(), ...point }, screen.getDisplayNearestPoint(point).workArea);
+          pip.setPosition(bounds.x, bounds.y);
+        }
+        return;
+      }
       if (command === "jump-key") {
         if (!validJumpKey(value)) return;
         jumpKey = value;
@@ -554,6 +593,7 @@ function openHome() {
       }
       if (command === "original") return useOriginalControls(value === true);
       if (command === "fullscreen") {
+        if (pip) return restorePlayer();
         manualFullscreen(!window.isFullScreen());
         return;
       }
@@ -577,8 +617,9 @@ function openHome() {
     });
     contents.once("render-process-gone", () => {
       if (cinema?.view === view && !closingPlayer) {
-        view.setVisible(false);
         cinema.ready = false;
+        if (pip) restorePlayer();
+        view.setVisible(false);
         playback.setCinema(false);
         syncActionVisibility();
       }
@@ -672,22 +713,101 @@ function openHome() {
       const next = completion.next;
       // Avoid flashing the desktop between episodes. Keep the original window
       // state so Back still returns to the layout used before the first episode.
-      const keepFullscreen = autoFullscreen && window.isFullScreen() && !isVideoFullscreen;
+      const keepPip = !!pip;
+      const keepFullscreen = !keepPip && autoFullscreen && window.isFullScreen() && !isVideoFullscreen;
       const startedFullscreen = cinema.startedFullscreen;
-      void closePlayer(false, keepFullscreen).then(() => {
+      void closePlayer(false, keepFullscreen, keepPip).then(() => {
         if (window.isDestroyed() || closingWindow) return;
         if (next.tracking?.anime) anime.launch(next);
         else if (next.local) playLocal(next.local);
         else showPlayer(next.url, undefined, next.tracking);
-        if (keepFullscreen && cinema) cinema.startedFullscreen = startedFullscreen;
+        if ((keepPip || keepFullscreen) && cinema) cinema.startedFullscreen = startedFullscreen;
+        if (!player) destroyPip();
       });
     }
   }
 
+  function fitPip(bounds, area) {
+    const width = Math.min(bounds.width, area.width);
+    const height = Math.min(bounds.height, area.height);
+    return {
+      width, height,
+      x: Math.max(area.x, Math.min(bounds.x, area.x + area.width - width)),
+      y: Math.max(area.y, Math.min(bounds.y, area.y + area.height - height)),
+    };
+  }
+
+  function destroyPip() {
+    const mini = pip;
+    pip = null;
+    if (!mini || mini.isDestroyed()) return;
+    pipBounds = mini.getBounds();
+    mini.destroy();
+  }
+
+  // Move the existing views so the stream, selected tracks and playback timer survive.
+  function enterPip() {
+    if (pip || !cinema?.state || cinema.original || isVideoFullscreen || closingWindow) return;
+    const area = screen.getDisplayMatching(pipBounds || window.getBounds()).workArea;
+    const initial = pipBounds || {
+      width: 432, height: 243, x: area.x + area.width - 456, y: area.y + area.height - 267,
+    };
+    const bounds = fitPip(initial, area);
+    const mini = new BaseWindow({
+      ...bounds, minWidth: 320, minHeight: 180, show: false,
+      title: "KitsuStream · Picture in Picture", icon: path.join(__dirname, "KitsuStream.ico"),
+      frame: false, backgroundColor: "#100e16", skipTaskbar: true,
+      maximizable: false, minimizable: false, fullscreenable: false, resizable: true,
+    });
+    mini.setAspectRatio(16 / 9);
+    mini.setBounds(bounds);
+    mini.on("resize", layoutPlayer);
+    mini.on("close", event => {
+      if (pip !== mini) return;
+      event.preventDefault();
+      void closePlayer();
+    });
+    pip = mini;
+    restoreFullscreen = window.isFullScreen();
+    cinema.fullscreenPending = false;
+    if (restoreFullscreen) window.setFullScreen(false);
+    for (const view of [player, cinema.view]) {
+      window.contentView.removeChildView(view);
+      mini.contentView.addChildView(view);
+    }
+    layoutPlayer();
+    syncActionVisibility();
+    syncCinema();
+    mini.showInactive();
+    mini.setAlwaysOnTop(true);
+    home.focus();
+  }
+
+  function restorePlayer() {
+    if (!pip || !cinema || closingWindow) return;
+    // Keep the normal toolbar views above Cinema when returning.
+    for (const [i, view] of [player, cinema.view].entries()) {
+      pip.contentView.removeChildView(view);
+      window.contentView.addChildView(view, i);
+    }
+    destroyPip();
+    if (window.isMinimized()) window.restore();
+    if (restoreFullscreen) window.setFullScreen(true);
+    layoutPlayer();
+    syncCinema();
+    syncActionVisibility();
+    window.focus();
+    (cinema.ready && cinema.state ? cinema.view : player).webContents.focus();
+  }
+
   function layoutPlayer() {
     if (!player) return;
-    const [width, height] = window.getContentSize();
+    const [width, height] = (pip || window).getContentSize();
     player.setBounds({ x: 0, y: 0, width, height });
+    if (pip) {
+      cinema.view.setBounds({ x: 0, y: 0, width, height: cinema.pending ? 46 : height });
+      return;
+    }
     backButton.setBounds({ x: 12, y: 12, width: 170, height: 40 });
     const toolbarWidth = Math.min(completion?.next ? 310 : 165, width - 24);
     const toolbarTop = width >= toolbarWidth + 205 ? 12 : 60;
@@ -699,19 +819,21 @@ function openHome() {
     }
   }
 
-  function closePlayer(restoreFocus = true, keepFullscreen = false) {
+  function closePlayer(restoreFocus = true, keepFullscreen = false, keepPip = false) {
     if (!player) return Promise.resolve();
     if (!closingPlayer) {
       closingPlayer = playback.finish().finally(() => {
         clearTimeout(completion?.timeout);
-        if (completion?.local) downloads.finish(restoreFocus && !closingWindow);
+        if (completion?.local) downloads.finish(!pip && restoreFocus && !closingWindow);
         completion = null;
         isVideoFullscreen = false;
-        if (!keepFullscreen && cinema && !cinema.startedFullscreen && window.isFullScreen() && !closingWindow) window.setFullScreen(false);
+        if (!pip && !keepFullscreen && cinema && !cinema.startedFullscreen && window.isFullScreen() && !closingWindow) window.setFullScreen(false);
         for (const view of [actions, backButton, cinema?.view, player].filter(Boolean)) {
-          window.contentView.removeChildView(view);
+          const host = pip && (view === player || view === cinema?.view) ? pip : window;
+          host.contentView.removeChildView(view);
           if (!view.webContents.isDestroyed()) view.webContents.close();
         }
+        if (!keepPip || closingWindow) destroyPip();
         player = null;
         cinema = null;
         actions = null;
@@ -729,22 +851,27 @@ function openHome() {
 
   function handleKeys(event, input) {
     if (input.type !== "keyDown") return;
-    if(input.control && input.shift && input.code==="KeyA" && !player){
+    if (input.control && !input.alt && !input.shift && input.code === "KeyU") {
+      event.preventDefault();
+      if (!input.isAutoRepeat) updates.show();
+      return;
+    }
+    if(input.control && input.shift && input.code==="KeyA" && !playerBusy()){
       event.preventDefault();home.send("anime:navigate");return;
     }
-    if(input.control && input.code==="KeyJ" && !player){
+    if(input.control && input.code==="KeyJ" && !playerBusy()){
       event.preventDefault();
       if(!input.isAutoRepeat)downloads.show();
       return;
     }
-    if (player && (input.key === "BrowserBack" || input.code === "BrowserBack")) {
+    if (player && !pip && (input.key === "BrowserBack" || input.code === "BrowserBack")) {
       event.preventDefault();
       if (!input.isAutoRepeat) void closePlayer();
       return;
     }
     if (input.alt && input.key === "ArrowLeft") {
       event.preventDefault();
-      if (player) closePlayer();
+      if (player && !pip) closePlayer();
       else if (home.navigationHistory.canGoBack()) home.navigationHistory.goBack();
     }
     if (input.key === "F11") {
@@ -759,6 +886,23 @@ function openHome() {
   }
 
   function showPlayer(url, startAt, tracking, local = null) {
+    if (player) {
+      if (!pip || closingPlayer || closingWindow) return;
+      if (local && completion?.local === local) return restorePlayer();
+      const current = completion?.tracking;
+      if (!local && !completion?.local && current && tracking && current.owner === tracking.owner) {
+        const a = current.target, b = tracking.target;
+        const same = current.anime || tracking.anime
+          ? current.anime && tracking.anime && current.key === tracking.key && current.lang === tracking.lang
+          : a.kind === b.kind && a.tmdbId === b.tmdbId && a.season === b.season && a.episode === b.episode;
+        if (same) return restorePlayer();
+      }
+      // Selecting another title from the catalogue ends only the old session.
+      void closePlayer(false).then(() => {
+        if (!window.isDestroyed() && !closingWindow && !player) showPlayer(url, startAt, tracking, local);
+      });
+      return;
+    }
     const videoView = new WebContentsView({ webPreferences: local ? {
       ...webPreferences, preload: path.join(__dirname,"offline-preload.cjs"), autoplayPolicy:"no-user-gesture-required"
     } : webPreferences });
@@ -775,7 +919,7 @@ function openHome() {
     backButton = controlView;
     watchToolbar(backButton);
     cinema = createCinema(tracking?.target);
-    cinema.fullscreenPending = autoFullscreen && !tracking?.restore && !cinema.startedFullscreen;
+    cinema.fullscreenPending = !pip && autoFullscreen && !tracking?.restore && !cinema.startedFullscreen;
     if(tracking?.restore)cinema.startedFullscreen=tracking.restore.startedFullscreen;
     completion = tracking ? {
       local, tracking, pendingNext: false, requestId: null, error: false, waiting: false, saved: Boolean(local?.watched || tracking.anime && tracking.watched), next: null,
@@ -844,7 +988,8 @@ function openHome() {
     });
     for (const view of [player, cinema.view, backButton]) {
       if (view !== cinema.view) view.webContents.on("before-input-event", handleKeys);
-      window.contentView.addChildView(view);
+      const host = pip && view !== backButton ? pip : window;
+      host.contentView.addChildView(view);
     }
     syncActionVisibility();
 
@@ -880,15 +1025,16 @@ function openHome() {
     });
     if(local) downloads.open(local,player.webContents);
     else void loadPage(window, player.webContents, url, "Impossibile aprire il player. Torna a KitsuStream e riprova.");
-    player.webContents.focus();
+    if (!pip) player.webContents.focus();
   }
 
   window.on("app-command", (event, command) => {
-    if (command !== "browser-backward" || !player) return;
+    if (command !== "browser-backward" || !player || pip) return;
     event.preventDefault();
     void closePlayer();
   });
   window.on("resize", layoutPlayer);
+  window.once("closed", destroyPip);
   function resizeAfterFullscreen() {
     layoutPlayer();
     syncCinema();
@@ -913,10 +1059,10 @@ function openHome() {
   configureRemoteContents(home);
   home.on("before-input-event", handleKeys);
   home.setWindowOpenHandler(({ url }) => {
-    if (!player && httpsUrl(url) && httpsUrl(home.getURL())?.origin === HOME_ORIGIN) {
+    if (!playerBusy() && httpsUrl(url) && httpsUrl(home.getURL())?.origin === HOME_ORIGIN) {
       // Guarda uses window.open with noopener. Keep the saved minute and the rest of the URL intact.
       setImmediate(() => {
-        if (!window.isDestroyed() && !player) showPlayer(url);
+        if (!window.isDestroyed() && !playerBusy()) showPlayer(url);
       });
     }
     return { action: "deny" };

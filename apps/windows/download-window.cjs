@@ -175,6 +175,7 @@ function install({win,home,origin,play,isPlaying,owner}){
   function available(j){try{return fs.statSync(library.file(j)).isFile()}catch{return false}}
   let activeContents;
   return {show,library,get active(){return active},
+    get transferring(){return Boolean(library.active || exporting)},
     next(j){const t=j.target;return library.jobs.find(x=>x.state==="done"&&x.target.kind==="tv"&&x.target.tmdbId===t.tmdbId&&x.target.season===t.season&&x.target.episode===t.episode+1&&available(x))},
     open(j,wc){
       active=j;activeContents=wc;

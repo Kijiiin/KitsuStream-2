@@ -176,22 +176,22 @@ h1.episode-title {
 .player-options [role=switch][aria-checked=true] i::before { background: var(--ink); transform: translateX(16px); }
 .bottom { flex-wrap: wrap; }
 .bottom button { white-space: nowrap; }
-@media (max-width: 1110px) {
+@media (max-width: 1180px) {
   .bottom { gap: 6px; }
   .player-options [role=switch], #languages { padding: 0 8px; gap: 6px; font-size: 13px; }
 }
-@media (max-width: 920px) {
+@media (max-width: 990px) {
   .bottom { display: grid; grid-template-columns: 46px 40px 40px 96px 36px minmax(0, 1fr); }
   #volume { width: 100%; }
   .player-options { grid-column: 1 / -1; margin: 0; }
   #languages { margin-left: auto; }
   #jumpPanel { bottom: 136px; max-height: calc(100% - 210px); }
 }
-@media (max-width: 560px) {
+@media (max-width: 620px) {
   .player-options [role=switch], #languages { padding: 0 5px; gap: 4px; font-size: 12px; }
   #languages svg { width: 16px; }
 }
-@media (max-width: 480px) {
+@media (max-width: 540px) {
   .bottom { gap: 4px; grid-template-columns: 36px 32px 32px 84px 30px minmax(0, 1fr); }
   .bottom button:not(#fullscreen) { min-width: 0; }
   #jump85 { font-size: 13px; padding: 0 8px; }
@@ -200,11 +200,57 @@ h1.episode-title {
   .player-options [role=switch] svg { display: block; width: 18px; }
   .player-options [role=switch], #languages { padding: 0 3px; gap: 3px; }
 }
-@media (max-width: 365px) {
+@media (max-width: 410px) {
   #languages svg { display: none; }
+}
+@media (max-width: 367px) {
+  .player-options [role=switch] svg { display: none; }
+  .player-options [role=switch] span { display: inline; }
+  .player-options [role=switch] i { display: none; }
+  .player-options [role=switch][aria-checked=true] { background: var(--accent); color: var(--ink); }
+  .player-options [role=switch], #languages { font-size: 11px; }
+  .player-options #pip, .player-options #fullscreen { min-width: 30px; width: 30px; }
+  .player-options svg { width: 19px; }
 }
 @media (max-height: 490px) {
   #jumpPanel { bottom: 8px; max-height: calc(100% - 76px); padding: 10px 14px; }
   .jump-current { margin-top: 4px; }
   #jumpHint { margin: 6px 0 10px; }
+}
+
+/* The same controls travel with the video to a compact, independent window. */
+#pipBar, #stage:not(.pip) #pipNext, .pip header, .pip .row, .pip .player-options,
+.pip #jumpSettings, .pip.pending footer { display: none; }
+.pip #pipBar {
+  display: flex; align-items: center; gap: 5px;
+  padding: 8px 10px 24px; background: linear-gradient(#100d19f2, #100d19a8 62%, transparent);
+}
+#pipDrag {
+  display: flex; flex: 1; align-items: center; min-width: 0; gap: 7px; height: 32px;
+  cursor: grab; pointer-events: auto; touch-action: none; text-shadow: 0 1px 5px #000;
+}
+#pipDrag:active { cursor: grabbing; }
+#pipDrag svg { width: 18px; height: 18px; color: var(--accent); flex: none; }
+#pipCaption { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pip #pipBar button, .pip .bottom button {
+  min-width: 32px; width: 32px; height: 32px; border-radius: 10px;
+}
+.pip #pipBar button svg, .pip #mute svg, .pip #pipNext svg { width: 18px; height: 18px; }
+.pip #pipClose:hover { background: #923d59; color: #fff; }
+.pip footer { padding: 24px 12px 10px; }
+.pip .timeline { font-size: 11px; gap: 8px; }
+.pip input { height: 24px; }
+.pip .bottom { display: flex; flex-wrap: nowrap; gap: 6px; margin-top: 1px; }
+.pip #play { border-radius: 50%; width: 34px; min-width: 34px; height: 34px; }
+.pip #play svg { width: 17px; height: 17px; }
+.pip #backward svg, .pip #forward svg { width: 26px; height: 26px; }
+.pip #backward span, .pip #forward span { font-size: 10px; }
+.pip #jump85 { font-size: 12px; padding: 0 9px; width: auto; border-radius: 10px; }
+.pip #volume { flex: 1; width: 0; max-width: 99px; }
+.pip #mute { margin-left: auto; }
+.pip #pipNext { margin-left: 3px; }
+.pip #levelFeedback { top: 42%; transform: translate(-50%, -50%); padding: 6px 12px; font-size: 13px; }
+@media (max-width: 369px) {
+  .pip .bottom { gap: 3px; }
+  .pip footer { padding-inline: 9px; }
 }

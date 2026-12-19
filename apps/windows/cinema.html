@@ -12,6 +12,18 @@
     <output id="levelFeedback" hidden aria-live="polite"></output>
     <div id="surface"></div>
     <div id="controls">
+      <div id="pipBar">
+        <div id="pipDrag" title="Trascina per spostare la finestra">
+          <svg viewBox="0 0 24 24"><path d="M5 9h14M5 15h14"/></svg>
+          <span id="pipCaption"></span>
+        </div>
+        <button id="pipRestore" aria-label="Torna al player" title="Torna al player (Esc)">
+          <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M7 13V9h4m-4 0 5 5"/><rect x="15" y="13" width="4" height="4" rx=".7" fill="currentColor"/></svg>
+        </button>
+        <button id="pipClose" aria-label="Chiudi video" title="Chiudi video">
+          <svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
       <header>
         <div class="brand">Kitsu<span>Stream</span></div>
         <div id="episode"></div>
@@ -50,6 +62,9 @@
             <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path id="waves" d="M16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14"/><path id="silent" d="m16 10 5 5m0-5-5 5"/></svg>
           </button>
           <input type="range" id="volume" min="0" max="1" step="0.01" value="1" aria-label="Volume">
+          <button id="pipNext" hidden aria-label="Prossimo episodio" title="Prossimo episodio">
+            <svg viewBox="0 0 24 24"><path d="M5 5l11 7-11 7z" fill="currentColor"/><path d="M19 5v14"/></svg>
+          </button>
           <div class="player-options">
             <button id="autoFullscreen" role="switch" aria-checked="false" aria-label="AutoFullscreen"
                     title="Avvia ogni video a schermo intero">
@@ -64,6 +79,9 @@
             <button id="languages" aria-expanded="false" aria-controls="sheet" aria-label="Audio e sottotitoli" title="Audio e sottotitoli">
               <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M6 12h2m4 0h6M6 16h6m4 0h2"/></svg>
               <span>Audio e sottotitoli</span>
+            </button>
+            <button id="pip" aria-label="Picture in Picture" title="Picture in Picture · Naviga mentre guardi">
+              <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><rect x="11.5" y="11.5" width="7" height="5" rx=".8" fill="currentColor" stroke="none"/></svg>
             </button>
             <button id="fullscreen" aria-label="Schermo intero">
               <svg viewBox="0 0 24 24"><path id="expand" d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/><path id="shrink" d="M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5"/></svg>

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Aggiornamenti · KitsuStream</title>
+  <link rel="stylesheet" href="update.css">
+</head>
+<body>
+  <header>
+    <strong>Kitsu<span>Stream</span></strong>
+    <div class="platform">Windows x64</div>
+  </header>
+  <main>
+    <div class="top">
+      <svg id="symbol" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M20 9a8.6 8.6 0 0 0-14-4L3 8m0-5v5h5m-4 7a8.6 8.6 0 0 0 14 4l3-3m0 5v-5h-5"/>
+      </svg>
+      <h1 id="heading" aria-live="polite">Controllo aggiornamenti…</h1>
+    </div>
+    <div class="versions">
+      <span>Installata <b id="current">—</b></span>
+      <span id="target" hidden>Disponibile <b id="version"></b></span>
+    </div>
+    <div id="meter" hidden>
+      <progress id="progress" max="1" value="0" aria-label="Download aggiornamento"></progress>
+      <div><span id="received"></span><strong id="percent"></strong></div>
+    </div>
+    <p id="description" role="status"></p>
+  </main>
+  <footer>
+    <button id="github" title="Apri la pagina delle release su GitHub">GitHub
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18 18 6M6 6h12v12"/></svg>
+    </button>
+    <button id="later">Più tardi</button>
+    <button id="primary" disabled>Attendi</button>
+  </footer>
+</body>
+</html>

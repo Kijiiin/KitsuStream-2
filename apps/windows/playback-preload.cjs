@@ -104,6 +104,46 @@ if (location.origin === "https://kitsu-stream-2.vercel.app") {
 
 if(location.origin==="https://kitsu-stream-2.vercel.app"){
   window.addEventListener("DOMContentLoaded",()=>{
+    const updates=document.createElement("button");
+    updates.type="button";
+    updates.className="btn btn-outline btn-sm";
+    updates.dataset.kitsuUpdates="windows";
+    updates.title="Aggiornamenti Windows (Ctrl+U)";
+    updates.setAttribute("aria-label",updates.title);
+    updates.setAttribute("aria-keyshortcuts","Control+U");
+    updates.style.cssText="min-width:40px;height:40px;padding:0 10px;display:inline-flex;align-items:center;justify-content:center;gap:6px";
+    const icon=document.createElementNS("http://www.w3.org/2000/svg","svg");
+    icon.setAttribute("viewBox","0 0 24 24");
+    icon.setAttribute("width","18");
+    icon.setAttribute("height","18");
+    icon.setAttribute("aria-hidden","true");
+    const arrow=document.createElementNS(icon.namespaceURI,"path");
+    arrow.setAttribute("fill","none");
+    arrow.setAttribute("stroke","currentColor");
+    arrow.setAttribute("stroke-width","2");
+    arrow.setAttribute("stroke-linecap","round");
+    arrow.setAttribute("stroke-linejoin","round");
+    arrow.setAttribute("d","M20 9a8.6 8.6 0 0 0-14-4L3 8m0-5v5h5m-4 7a8.6 8.6 0 0 0 14 4l3-3m0 5v-5h-5");
+    icon.append(arrow);
+    const updateLabel=document.createTextNode("");
+    updates.append(icon,updateLabel);
+    updates.onclick=e=>{
+      if(!e.isTrusted)return;
+      e.preventDefault();e.stopPropagation();
+      ipcRenderer.send("update:open");
+    };
+    const menuUpdates=document.createElement("button");
+    menuUpdates.type="button";
+    menuUpdates.textContent="Aggiornamenti";
+    menuUpdates.onclick=updates.onclick;
+    ipcRenderer.on("update:badge",(_,current,next)=>{
+      updates.title=next?"Aggiorna KitsuStream alla versione "+next:"Aggiornamenti Windows · "+current+" (Ctrl+U)";
+      updates.setAttribute("aria-label",updates.title);
+      updateLabel.data=next?"Aggiorna":"";
+      updates.className=next?"btn btn-primary btn-sm":"btn btn-outline btn-sm";
+      menuUpdates.textContent=next?"Aggiorna a "+next:"Aggiornamenti";
+      menuUpdates.title=updates.title;
+    });
     function add(parent,id,label,items){
       if(!parent||parent.querySelector("[data-kitsu-download="+id+"]"))return;
       const b=document.createElement("button");
@@ -142,6 +182,10 @@ if(location.origin==="https://kitsu-stream-2.vercel.app"){
     function update(){
       pending=false;
       add(document.querySelector(".header-inner .nav")||document.querySelector(".header-inner"),"library","Download",()=>[]);
+      const library=document.querySelector('.header-inner [data-kitsu-download="library"]');
+      if(library && library.nextElementSibling!==updates)library.after(updates);
+      const menu=document.querySelector(".header-inner .menu-who")?.parentElement;
+      if(menu && menuUpdates.parentElement!==menu)menu.insertBefore(menuUpdates,menu.querySelector("button"));
       const detail=document.querySelector(".detail-text");
       if(!detail)return;
       if(location.pathname.startsWith("/film/"))add(detail.querySelector(".row")||detail,"movie","Scarica film",()=>[target()].filter(Boolean));

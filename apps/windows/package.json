@@ -1,12 +1,13 @@
 {
   "name": "kitsustream",
-  "version": "3.0.3",
+  "version": "1.0.0",
   "description": "KitsuStream per Windows",
   "author": "KitsuStream",
   "private": true,
   "main": "main.cjs",
   "scripts": {
-    "build:windows": "electron-builder --win nsis --x64"
+    "build:windows": "electron-builder --win nsis --x64 --publish never",
+    "test:updates": "node --test updates.test.cjs"
   },
   "build": {
     "appId": "app.kitsustream.desktop",
@@ -17,6 +18,11 @@
     },
     "files": [
       "main.cjs",
+      "updates.cjs",
+      "update-window.cjs",
+      "update-preload.cjs",
+      "update.html",
+      "update.css",
       "anime.cjs",
       "window-state.cjs",
       "player-back.html",
