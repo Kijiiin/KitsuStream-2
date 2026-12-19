@@ -19,12 +19,21 @@ android {
         applicationId 'app.kitsustream.phone'
         minSdk 26
         targetSdk 35
-        versionCode 21
+        versionCode 22
+        def variant = compat ? 'Android-32bit' : 'Android'
+        buildConfigField 'String', 'UPDATE_VARIANT', '"' + variant + '"'
+        manifestPlaceholders = [updateVariant: variant]
         buildConfigField 'boolean', 'MOBILE_COMPAT', compat.toString()
-        versionName '1.4.2'
+        versionName '1.0.0'
         buildConfigField 'String', 'KITSU_SITE_URL', '"' + siteUrl + '"'
     }
     testOptions { unitTests.includeAndroidResources = true }
+    sourceSets {
+        main.java.srcDir '../../android-updates/java'
+        main.res.srcDir '../../android-updates/res'
+        main.assets.srcDir '../../android-updates/assets'
+        test.java.srcDir '../../android-updates/test'
+    }
     if (compat) {
         packaging { jniLibs.excludes += ['**/*.so'] }
     }
@@ -36,6 +45,7 @@ android {
 }
 
 dependencies {
+    implementation 'androidx.core:core:1.9.0'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.14.1'
     implementation 'androidx.media3:media3-ui:1.5.1'

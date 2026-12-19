@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -9,6 +10,12 @@
     <application android:allowBackup="false" android:label="KitsuStream Mobile"
         android:icon="@drawable/kitsu_icon" android:theme="@style/KitsuTheme"
         android:usesCleartextTraffic="false">
+        <meta-data android:name="app.kitsustream.UPDATE_VARIANT" android:value="${updateVariant}" />
+        <provider android:name=".UpdateProvider" android:authorities="${applicationId}.updates"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" />
+        </provider>
+        <activity android:name=".UpdateActivity" android:exported="false" />
         <service android:name=".DownloadService" android:exported="false" android:foregroundServiceType="dataSync" android:stopWithTask="false" />
         <activity android:name=".DownloadsActivity" android:exported="false" />
         <activity android:name=".OfflinePlayerActivity" android:exported="false" android:supportsPictureInPicture="true"

@@ -201,6 +201,11 @@ public final class MainActivity extends Activity {
             home.loadUrl(HOME);
         });
         offlineHome.addView(retry);
+        android.widget.Button updates = new android.widget.Button(this);
+        updates.setText("Aggiornamenti");
+        updates.setOnClickListener(v -> openUpdates());
+        offlineHome.addView(updates);
+        PlayerControls.decorate(updates);
         root.addView(offlineHome, fill());
         PlayerControls.decorate(library);PlayerControls.decorate(retry);library.requestFocus();
     }
@@ -220,7 +225,7 @@ public final class MainActivity extends Activity {
     }
 
     private String catalogScripts(boolean withBridge) throws IOException {
-        return asset("catalog-compat.js") + "\n" + (withBridge ? asset("kitsu-bridge.js") + "\n" : "")
+        return asset("catalog-compat.js") + "\n" + (withBridge ? asset("kitsu-bridge.js") + "\n" + asset("update-button.js") + "\n" : "")
                 + asset("remote-engine.js") + "\n" + asset("tv-layout.js");
     }
 
@@ -299,6 +304,12 @@ public final class MainActivity extends Activity {
                     break;
                 case "openDownloads":
                     openDownloads();
+                    break;
+                case "openUpdates":
+                    if (session == null && !isFinishing()) openUpdates();
+                    break;
+                case "updateState":
+                    value = updateBadge();
                     break;
                 case "offlinePlay":
                     launchOffline(args.getJSONObject(0),reply,id);
@@ -944,7 +955,25 @@ public final class MainActivity extends Activity {
         super.onPause();
     }
 
+    private void openUpdates() {
+        startActivity(new android.content.Intent(this, UpdateActivity.class));
+    }
+
+    private JSONObject updateBadge() {
+        return object("version", AppUpdates.get(this).availableVersion());
+    }
+
+    private final Runnable updateNotice = () -> emit("updates", updateBadge());
+    private final Runnable checkUpdates = new Runnable() {
+        @Override public void run() {
+            AppUpdates.get(MainActivity.this).check(false);
+            ui.postDelayed(this, AppUpdates.INTERVAL);
+        }
+    };
+
     @Override protected void onStop() {
+        ui.removeCallbacks(checkUpdates);
+        AppUpdates.get(this).unlisten(updateNotice);
         if (session != null) {
             save(session);
             session.player.onPause();
@@ -956,6 +985,8 @@ public final class MainActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         DownloadService.onChange=downloadChanged;
+        AppUpdates.get(this).listen(updateNotice);
+        ui.postDelayed(checkUpdates, 6000);
         downloadChanged.run();
         if (session != null) session.player.onResume();
         flushOffline();
@@ -973,6 +1004,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        AppUpdates.get(this).unlisten(updateNotice);
         endPreparation("Download annullato.");
         closePlayer();
         network.shutdownNow();

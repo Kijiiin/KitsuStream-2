@@ -1,4 +1,8 @@
-# KitsuStream per Android TV 1.3.1
+# KitsuStream per Android TV 1.0.0
+
+La nuova serie di release usa i tag `v1.0.0`, `v1.0.1` e successivi. La versione interna della TV sale a 9. **Aggiornamenti** è raggiungibile con il telecomando nella barra del catalogo. Per compilare serve anche la cartella condivisa [android-updates](../android-updates/README.md).
+
+## Compatibilità mantenuta dalla versione precedente
 
 La 1.3.1 corregge il caricamento di AnimeUnity su WebView prive di `AbortSignal.any` o `AbortSignal.timeout`. Mantiene la pagina e i filtri di ricerca anche sulle versioni più vecchie di `URLSearchParams`. La correzione è inclusa nell’APK e non richiede un nuovo deploy del sito.
 

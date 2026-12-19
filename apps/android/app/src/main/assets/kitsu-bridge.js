@@ -33,6 +33,12 @@
   }
 
   window.kitsuDownloadsLibrary = () => send("openDownloads", []);
+  subscribers.updates = new Set();
+  window.kitsuUpdates = {
+    open: () => send("openUpdates", []),
+    state: () => send("updateState", []),
+    subscribe: listener => subscribe("updates", listener),
+  };
   window.kitsuOffline = {
     play: (request) => send("offlinePlay", [request]),
     read: (request) => send("downloadStatus", [request]),
