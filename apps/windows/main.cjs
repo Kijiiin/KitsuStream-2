@@ -2,13 +2,16 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
 const { execFileSync } = require("node:child_process");
-const { app, BaseWindow, BrowserWindow, WebContentsView, Menu, dialog, session, ipcMain, net, screen, shell } = require("electron");
+const { app, BaseWindow, BrowserWindow, WebContentsView, Menu, dialog, session, ipcMain, screen, shell } = require("electron");
 
 const { sanitizeTracking, openOutbox, trackPlayback } = require("./playback.cjs");
 const { readWindowState, saveWindowState } = require("./window-state.cjs");
 
-const HOME = "https://kitsu-stream-2.vercel.app/";
-const HOME_ORIGIN = new URL(HOME).origin;
+const catalog = require("./local.cjs");
+const {HOME, ORIGIN:HOME_ORIGIN} = catalog;
+require("electron").protocol.registerSchemesAsPrivileged([{
+  scheme:"kitsu", privileges:{standard:true, secure:true, supportFetchAPI:true, corsEnabled:true, stream:true}
+}]);
 const ACTION_ORIGIN = "https://kitsustream.invalid";
 const GO_BACK = "https://kitsustream.invalid/back";
 const BACKGROUND = "#15122e";
@@ -68,7 +71,7 @@ function nextEpisodeLabel(episode) {
 async function fetchEpisodeTitle(target) {
   try {
     const url = new URL(`api/tmdb/tv/${target.tmdbId}/season/${target.season}`, HOME);
-    const response = await net.fetch(url, { signal: AbortSignal.timeout(6000) });
+    const response = await catalog.request(url, { signal: AbortSignal.timeout(6000) });
     if (!response.ok) return null;
     const season = await response.json();
     const episode = season.episodes?.find(item => item.episode_number === target.episode);
@@ -82,7 +85,7 @@ async function fetchNextEpisode(tracking) {
   const { target } = tracking;
   if (target.kind !== "tv") return null;
   try {
-    const response = await net.fetch(new URL(`api/tmdb/tv/${target.tmdbId}`, HOME), { signal: AbortSignal.timeout(6000) });
+    const response = await catalog.request(new URL(`api/tmdb/tv/${target.tmdbId}`, HOME), { signal: AbortSignal.timeout(6000) });
     if (!response.ok) return null;
     const series = await response.json();
     const seasons = series.seasons.filter((season) => season.season_number > 0 && season.episode_count > 0);
@@ -100,7 +103,7 @@ async function fetchNextEpisode(tracking) {
     url.search = new URLSearchParams({
       kind: "tv", tmdbId: String(target.tmdbId), season: String(episode.season), episode: String(episode.episode),
     });
-    const watch = await net.fetch(url, { signal: AbortSignal.timeout(6000) });
+    const watch = await catalog.request(url, { signal: AbortSignal.timeout(6000) });
     if (!watch.ok) return null;
     const playback = await watch.json();
     if (!httpsUrl(playback.url)) return null;
@@ -119,7 +122,7 @@ function configureRemoteContents(contents) {
   configureContents(contents);
   for (const eventName of ["will-navigate", "will-redirect"]) {
     contents.on(eventName, (event) => {
-      if (event.isMainFrame && !httpsUrl(event.url)) event.preventDefault();
+      if (event.isMainFrame && (contents.session === session.fromPartition("persist:kitsu-ui") ? !catalog.local(event.url) : !httpsUrl(event.url))) event.preventDefault();
     });
   }
   contents.on("dom-ready", () => {
@@ -169,7 +172,7 @@ function openHome() {
     icon: path.join(__dirname, "KitsuStream.ico"),
     backgroundColor: BACKGROUND,
     autoHideMenuBar: true,
-    webPreferences: { ...webPreferences, preload: path.join(__dirname, "playback-preload.cjs") },
+    webPreferences: { ...webPreferences, partition:"persist:kitsu-ui", preload: path.join(__dirname, "playback-preload.cjs") },
   });
   const home = window.webContents;
   let player = null;
@@ -277,7 +280,7 @@ function openHome() {
 
   function fromHome(event) {
     if (event.sender !== home || event.senderFrame !== home.mainFrame ||
-        httpsUrl(event.senderFrame?.url)?.origin !== HOME_ORIGIN) {
+        !catalog.local(event.senderFrame?.url)) {
       throw new Error("Richiesta KitsuStream non valida.");
     }
   }
@@ -331,7 +334,7 @@ function openHome() {
 
   ipcMain.handle("vibravid:open", async (event, title) => {
     fromHome(event);
-    const page = httpsUrl(event.senderFrame.url);
+    const page = new URL(event.senderFrame.url);
     if (!vibraVidAllowed || !vibraVidEnabled || player || !/^\/(film|serie)\/\d+\/?$/.test(page.pathname) ||
         typeof title !== "string" || !title.trim() || title.length > 200 || /[\u0000-\u001f\u007f]/.test(title)) return;
     const search = encodeURIComponent(title.trim()).replace(/[!'()*]/g, (character) =>
@@ -346,7 +349,7 @@ function openHome() {
   });
 
   home.on("context-menu", (_event, params) => {
-    if (playerBusy() || httpsUrl(home.getURL())?.origin !== HOME_ORIGIN) return;
+    if (playerBusy() || !catalog.local(home.getURL())) return;
     const items = [
       { label: "Download · Ctrl+J", click: () => downloads.show() },
       { label: "Aggiornamenti · Ctrl+U", click: updates.show },
@@ -1059,7 +1062,7 @@ function openHome() {
   configureRemoteContents(home);
   home.on("before-input-event", handleKeys);
   home.setWindowOpenHandler(({ url }) => {
-    if (!playerBusy() && httpsUrl(url) && httpsUrl(home.getURL())?.origin === HOME_ORIGIN) {
+    if (!playerBusy() && httpsUrl(url) && catalog.local(home.getURL())) {
       // Guarda uses window.open with noopener. Keep the saved minute and the rest of the URL intact.
       setImmediate(() => {
         if (!window.isDestroyed() && !playerBusy()) showPlayer(url);
@@ -1076,7 +1079,9 @@ function openHome() {
       downloads.show();
     }
   });
-  void loadPage(window, home, HOME, "Il sito di KitsuStream non è raggiungibile. Controlla la connessione e riapri l'app.");
+  void require("./history.cjs").migrate(require("electron"),HOME).finally(()=>{
+    if(!window.isDestroyed())void loadPage(window, home, HOME, "Impossibile caricare il catalogo locale.");
+  });
 }
 
 app.commandLine.appendSwitch("enable-blink-features","AudioVideoTracks");
@@ -1085,6 +1090,7 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionCheckHandler((_contents, permission) => canUsePermission(permission));
   session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => callback(canUsePermission(permission)));
   app.setAppUserModelId("app.kitsustream.desktop");
+  catalog.install(require("electron"));
   Menu.setApplicationMenu(null);
   openHome();
 });

@@ -1,6 +1,6 @@
 const {convert,run}=require("./mux.cjs");
 "use strict";
-const {BrowserWindow,WebContentsView,session,net,dialog,shell,ipcMain,app}=require("electron");
+const {BrowserWindow,WebContentsView,session,dialog,shell,ipcMain,app}=require("electron");
 const fs=require("node:fs"),path=require("node:path");
 
 const {pathToFileURL}=require("node:url");
@@ -9,7 +9,7 @@ const safe=url=>{const u=new URL(url);if(u.protocol!=="https:"||u.username||u.pa
 async function resolveSource(target,signal,home,partition='queue'){
   const api=new URL("/api/watch-url",home);
   for(const k of ["kind","tmdbId","season","episode"]) if(target[k])api.searchParams.set(k,target[k]);
-  const res=await net.fetch(api.href,{signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
+  const res=await require("./local.cjs").request(api.href,{signal:AbortSignal.any([signal,AbortSignal.timeout(15000)])});
   if(!res.ok)throw Error("Titolo non disponibile");
   const u=safe((await res.json()).url);
   const ses=session.fromPartition("kitsu-downloads-"+partition,{cache:false});
@@ -99,7 +99,7 @@ function install({win,home,origin,play,isPlaying,owner}){
     return result;
   }
   ipcMain.on("dl:open",(event,items)=>{
-    if(event.sender!==home||event.senderFrame!==home.mainFrame||new URL(home.getURL()).origin!==origin||!Array.isArray(items)||items.length>1000)return;
+    if(event.sender!==home||event.senderFrame!==home.mainFrame||!home.getURL().startsWith(origin+"/")||!Array.isArray(items)||items.length>1000)return;
     try{show(items.map(clean))}catch{}
   });
   ipcMain.handle("dl:manage",async(event,cmd,arg)=>{

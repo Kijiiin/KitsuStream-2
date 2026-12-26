@@ -2,6 +2,8 @@
 
 La versione 1.0.0 introduce il controllo delle release condivise di [Kijiiin/KitsuStream-2](https://github.com/Kijiiin/KitsuStream-2/releases). La prima installazione di questa serie è manuale. Chi arriva dalla 3.0.4 può chiudere KitsuStream e avviare il nuovo installer sullo stesso account Windows, senza disinstallare la versione precedente. L’identificativo dell’app e la cartella dei dati restano gli stessi.
 
+Dalla versione 1.0.1 compila prima il [catalogo locale](../client/README.md) con `npm --prefix apps/client run build:github` dalla radice del repository. L'installer include la chiave TMDB, estraibile da chiunque lo scarichi.
+
 ## Pubblicare una release
 
 1. Crea una release pubblica e stabile nello stesso repository. Per la prima usa il tag `v1.0.0`.

@@ -32,6 +32,7 @@
     return () => subscribers[key].delete(listener);
   }
 
+  window.kitsuSetToken = value => send("setCatalogToken", [value]);
   window.kitsuDownloadsLibrary = () => send("openDownloads", []);
   subscribers.updates = new Set();
   window.kitsuUpdates = {

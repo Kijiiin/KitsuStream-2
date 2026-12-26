@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
-if (location.origin === "https://kitsu-stream-2.vercel.app") {
+if (location.protocol==="kitsu:" && location.host==="catalog" && window===window.top) {
+  contextBridge.exposeInMainWorld("kitsuSetToken", key=>ipcRenderer.invoke("catalog:token",key));
   const anime = (cmd, args) => ipcRenderer.invoke("anime:request", cmd, args);
   contextBridge.exposeInMainWorld("kitsuAnime", {
     state: () => anime("state"),
@@ -77,7 +78,7 @@ if (location.origin === "https://kitsu-stream-2.vercel.app") {
 
     function schedule() {
       if (frame) return;
-      frame = requestAnimationFrame(() => { frame = 0; sync(); });
+      frame = setTimeout(() => { frame = 0; sync(); }, 16);
     }
 
     button.addEventListener("click", (event) => {
@@ -102,7 +103,7 @@ if (location.origin === "https://kitsu-stream-2.vercel.app") {
 
 }
 
-if(location.origin==="https://kitsu-stream-2.vercel.app"){
+if(location.protocol==="kitsu:" && location.host==="catalog" && window===window.top){
   window.addEventListener("DOMContentLoaded",()=>{
     const updates=document.createElement("button");
     updates.type="button";
@@ -195,7 +196,7 @@ if(location.origin==="https://kitsu-stream-2.vercel.app"){
         if(episodes.length)add(document.querySelector('[aria-label="Stagioni"]')?.parentElement||detail,"season","Scarica stagione",()=>episodeList());
       }
     }
-    new MutationObserver(()=>{if(!pending){pending=true;requestAnimationFrame(update)}}).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["aria-selected","disabled"]});
+    new MutationObserver(()=>{if(!pending){pending=true;setTimeout(update,16)}}).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["aria-selected","disabled"]});
     update();
   });
 }

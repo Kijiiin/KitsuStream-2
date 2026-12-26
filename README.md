@@ -1,11 +1,11 @@
 # KitsuStream
 
-Due siti su Vercel e tre app installabili, con lo stesso account Firebase.
+Le app per Windows, Android e Android TV includono il catalogo e usano lo stesso account Firebase. I siti rimangono separati. Per compilare le app parti dalla [guida al catalogo installato](apps/client/README.md).
 
 | Progetto | Sorgenti | Dove si usa |
 | --- | --- | --- |
-| Sito principale | [sites/main/](sites/main/) | [KitsuStream](https://kitsu-stream-2.vercel.app/) e app Windows |
-| Sito mobile | [sites/mobile/](sites/mobile/) | [KitsuStream Mobile](https://kitsustream-mobile.vercel.app/) e le due app Android |
+| Sito principale | [sites/main/](sites/main/) | [KitsuStream](https://kitsu-stream-2.vercel.app/) |
+| Sito mobile | [sites/mobile/](sites/mobile/) | [KitsuStream Mobile](https://kitsustream-mobile.vercel.app/) |
 | App Windows | [apps/windows/](apps/windows/) | Installer EXE |
 | App Android | [apps/android/](apps/android/) | APK per telefono |
 | App Android TV | [apps/android-tv/](apps/android-tv/) | APK per TV |
@@ -13,9 +13,9 @@ Due siti su Vercel e tre app installabili, con lo stesso account Firebase.
 ## Dove fare una modifica
 
 - **Pagine web** — usa [sites/main/app/](sites/main/app/) per il sito principale e [sites/mobile/app/](sites/mobile/app/) per quello mobile. Entrambi hanno cartelle `components`, `lib` e `public`.
-- **Windows** — [main.cjs](apps/windows/main.cjs) gestisce l'app Electron. Dalla cartella [apps/windows](apps/windows/) esegui `npm ci` e `npm run build:windows` per compilare l'installer.
-- **Telefono Android** — apri [apps/android/](apps/android/) in Android Studio. Usa Android SDK 35 e JDK 17. Da PowerShell puoi compilare una prova con `.\gradlew.bat "-PkitsuMobileUrl=https://kitsustream-mobile.vercel.app" assembleDebug`. Il sorgente dichiara la versione 1.0.0. L'APK 1.1.1 distribuito separatamente proviene da sorgenti più recenti.
-- **Android TV** — apri [apps/android-tv/](apps/android-tv/) in Android Studio. Usa Android SDK 35, JDK 17 e Gradle 8.11.1. Compila con `gradle "-PkitsuMobileUrl=https://kitsustream-mobile.vercel.app" :app:assembleRelease`. Icona e banner sono sotto [app/src/main/res](apps/android-tv/app/src/main/res/).
+- **App installabili** — [apps/client/](apps/client/) prepara le due interfacce dai sorgenti esistenti. Compila prima questo progetto.
+- **Windows** — [apps/windows/](apps/windows/) contiene l'app Electron e il gestore del catalogo locale.
+- **Telefono e TV** — [apps/android/](apps/android/) e [apps/android-tv/](apps/android-tv/) condividono [android-local](apps/android-local/) e [android-updates](apps/android-updates/).
 
 ## Deploy e distribuzione
 

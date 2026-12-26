@@ -40,7 +40,7 @@ function createCatalog(root, origin, library, notify) {
   }
 
   async function request(url) {
-    const result = await net.fetch(url, {credentials:"omit",signal:AbortSignal.timeout(10000)});
+    const result = await (url.startsWith(origin+"/") ? require("./local.cjs").request : net.fetch)(url, {credentials:"omit",signal:AbortSignal.timeout(10000)});
     if (!result.ok) throw Error("Metadati non disponibili");
     return result;
   }

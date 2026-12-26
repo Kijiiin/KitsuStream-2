@@ -6,15 +6,13 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
 import static app.kitsustream.mobile.PlaybackData.Next;
 import static app.kitsustream.mobile.PlaybackData.Tracking;
 
 final class EpisodeService {
-    static final String HOME = BuildConfig.KITSU_SITE_URL;
+    static final String HOME = LocalCatalog.HOME;
     private EpisodeService() {}
 
     static void cacheSeasonLengths(android.content.Context context,int id){
@@ -66,18 +64,7 @@ final class EpisodeService {
     }
 
     static JSONObject fetch(String address) throws Exception {
-        HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
-        connection.setConnectTimeout(5000);
-        connection.setReadTimeout(5000);
-        connection.setInstanceFollowRedirects(false);
-        try {
-            if (connection.getResponseCode() != 200) throw new IOException("Servizio non disponibile.");
-            try (InputStream stream = connection.getInputStream()) {
-                return new JSONObject(read(stream, 512 * 1024));
-            }
-        } finally {
-            connection.disconnect();
-        }
+        return LocalCatalog.fetch(address);
     }
 
     static String read(InputStream stream, int limit) throws IOException {

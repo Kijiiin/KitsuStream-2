@@ -159,17 +159,10 @@ public final class MainActivity extends Activity {
         root.addView(home, fill());
         setFullscreen(true);
         root.requestApplyInsets();
-        if (HOME.endsWith(".example.invalid")) {
-            home.loadDataWithBaseURL(null, "<meta name='viewport' content='width=device-width, initial-scale=1'>"
-                    + "<body style='background:#14111d;color:#fbf5ff;font:16px sans-serif;padding:24px'>"
-                    + "<h1>KitsuStream TV</h1><p>Imposta l’indirizzo Vercel del progetto principale prima di compilare l’app.</p></body>",
-                    "text/html", "UTF-8", null);
-        } else if (state == null || home.restoreState(state) == null) {
+        if (state == null || !state.getBoolean("localCatalog") || home.restoreState(state) == null) {
+            LocalHistory.start(this, () -> home.loadUrl(HOME + "/"));
             android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
-            if (cm != null && cm.getActiveNetwork() == null) {
-                showOfflineHome();
-                if (state == null) openDownloads();
-            } else home.loadUrl(HOME);
+            if (state == null && cm != null && cm.getActiveNetwork() == null) openDownloads();
         }
     }
 
@@ -198,7 +191,7 @@ public final class MainActivity extends Activity {
         retry.setOnClickListener(v -> {
             root.removeView(offlineHome);
             offlineHome = null;
-            home.loadUrl(HOME);
+            home.loadUrl(HOME + "/");
         });
         offlineHome.addView(retry);
         android.widget.Button updates = new android.widget.Button(this);
@@ -231,6 +224,11 @@ public final class MainActivity extends Activity {
 
     private void allowOnlyHttps(WebView view, boolean isSite, PlayerNavigation playerNavigation) {
         view.setWebViewClient(new WebViewClient() {
+            @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView source, WebResourceRequest request) {
+                if (isSite) return LocalCatalog.intercept(request);
+                return null;
+            }
+
             @Override public boolean shouldOverrideUrlLoading(WebView source, WebResourceRequest request) {
                 if (!request.isForMainFrame()) return false;
                 String url = request.getUrl().toString();
@@ -276,6 +274,10 @@ public final class MainActivity extends Activity {
             homeChannel = reply;
             Object value = null;
             switch (request.getString("method")) {
+                case "setCatalogToken":
+                    LocalCatalog.setToken(args.getString(0));
+                    value = true;
+                    break;
                 case "animePlay":
                     if (session != null) throw new IllegalStateException();
                     AnimeEpisode anime = new AnimeEpisode(args.getJSONObject(0),completionOwner);
@@ -999,6 +1001,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
+        state.putBoolean("localCatalog", true);
         home.saveState(state);
         super.onSaveInstanceState(state);
     }
@@ -1015,9 +1018,7 @@ public final class MainActivity extends Activity {
     }
 
     private static boolean isHome(Uri uri) {
-        String host = Uri.parse(HOME).getHost();
-        return "https".equals(uri.getScheme()) && host != null && host.equalsIgnoreCase(uri.getHost()) &&
-                uri.getUserInfo() == null && (uri.getPort() == -1 || uri.getPort() == 443);
+        return LocalCatalog.isLocal(uri);
     }
 
     private static int legacyLayout() {

@@ -1,13 +1,14 @@
 {
   "name": "kitsustream",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "KitsuStream per Windows",
   "author": "KitsuStream",
   "private": true,
   "main": "main.cjs",
   "scripts": {
     "build:windows": "electron-builder --win nsis --x64 --publish never",
-    "test:updates": "node --test updates.test.cjs"
+    "test:updates": "node --test updates.test.cjs",
+    "prebuild:windows": "node -e \"require('node:fs').accessSync('../client/out/main/ui/index.html')\""
   },
   "build": {
     "appId": "app.kitsustream.desktop",
@@ -50,7 +51,16 @@
       "vendor/hls.min.js",
       "vendor/LICENSE",
       "mux.cjs",
-      "catalog.cjs"
+      "catalog.cjs",
+      "local.cjs",
+      "history.cjs",
+      {
+        "from": "../client/out/main",
+        "to": "client",
+        "filter": [
+          "**/*"
+        ]
+      }
     ],
     "win": {
       "target": [

@@ -1,16 +1,8 @@
 plugins { id 'com.android.application' }
 
 def compat = providers.gradleProperty('kitsuTvCompat').orElse('false').get().toBoolean()
-def siteUrl = providers.gradleProperty('kitsuTvUrl')
-    .orElse(providers.environmentVariable('KITSU_TV_URL'))
-    .orElse('https://kitsu-stream-2.vercel.app')
-    .get()
-def site = new URI(siteUrl)
-if (site.scheme != 'https' || !site.host || site.userInfo || site.query != null || site.fragment != null ||
-        !(site.port in [-1, 443]) || !(site.path in ['', '/'])) {
-    throw new GradleException('kitsuTvUrl deve essere un indirizzo HTTPS senza percorso, per esempio https://kitsu-stream-2.vercel.app')
-}
-siteUrl = 'https://' + site.host.toLowerCase(Locale.ROOT)
+def catalog = file('../../client/out/main')
+if (!new File(catalog, 'ui/index.html').isFile()) throw new GradleException('Esegui npm run build in apps/client prima di compilare gli APK.')
 
 android {
     namespace 'app.kitsustream.mobile'
@@ -19,16 +11,18 @@ android {
         applicationId 'app.kitsustream.tv'
         minSdk 26
         targetSdk 35
-        versionCode 9
+        versionCode 10
         def variant = compat ? 'Android-TV-32bit' : 'Android-TV'
         buildConfigField 'String', 'UPDATE_VARIANT', '"' + variant + '"'
         manifestPlaceholders = [updateVariant: variant]
         buildConfigField 'boolean', 'TV_COMPAT', compat.toString()
-        versionName '1.0.0'
-        buildConfigField 'String', 'KITSU_SITE_URL', '"' + siteUrl + '"'
+        versionName '1.0.1'
     }
     testOptions { unitTests.includeAndroidResources = true }
     sourceSets {
+        main.java.srcDir '../../android-local/java'
+        main.assets.srcDir catalog
+        test.java.srcDir '../../android-local/test'
         main.java.srcDir '../../android-updates/java'
         main.res.srcDir '../../android-updates/res'
         main.assets.srcDir '../../android-updates/assets'
